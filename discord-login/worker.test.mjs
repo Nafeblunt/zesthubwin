@@ -186,7 +186,7 @@ test('successful Discord callback creates a session without storing Discord toke
     assert.equal(r.status, 302);
     assert.equal(r.headers.get('location'), 'https://zesthub.win/');
     assert.match(r.headers.get('set-cookie'), /__Host-zest_session=[a-f0-9]{64}/);
-    assert.equal(writes.length, 1);
+    assert.equal(writes.filter(w => w.sql.includes('website_sessions')).length, 1);
     assert.equal(JSON.stringify(writes).includes('private-test-token'), false);
   } finally { globalThis.fetch = original; }
 });
@@ -226,5 +226,23 @@ test('the Buyer role alone cannot download once the licence is expired or missin
     activeLicence = true;
     assert.equal((await worker.fetch(request(), config)).status, 200);
     assert.equal(reads, 1);
+  } finally { globalThis.fetch = original; }
+});
+test('banned Discord accounts cannot log in and get no session', async () => {
+  const original = globalThis.fetch, writes = [];
+  const fakeDB = { prepare: sql => ({ bind: (...params) => ({
+    first: async () => sql.includes('banned_users') ? { 1: 1 } : null,
+    run: async () => { writes.push(sql); } }) }) };
+  try {
+    globalThis.fetch = async url => String(url).includes('/oauth2/token')
+      ? Response.json({ access_token: 'test-token', token_type: 'Bearer' })
+      : Response.json({ id: '123456789012345678', username: 'banned-user' });
+    const state = 'a'.repeat(64);
+    const r = await worker.fetch(new Request(`https://login.zesthub.win/callback?state=${state}&code=test`, {
+      headers: { Cookie: `__Host-zest_oauth_state=${state}` } }), { ...env, DB: fakeDB });
+    assert.equal(r.headers.get('location'), 'https://zesthub.win/?login=banned');
+    assert.doesNotMatch(r.headers.get('set-cookie') || '', /__Host-zest_session=[a-f0-9]/);
+    assert.equal(writes.some(sql => sql.includes('website_sessions')), false);
+    assert.equal(writes.some(sql => sql.includes('activity_log')), true);
   } finally { globalThis.fetch = original; }
 });

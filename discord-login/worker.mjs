@@ -32,6 +32,39 @@ function json(request, value, status = 200, values = []) {
   return new Response(JSON.stringify(value), { status, headers });
 }
 
+// Never let logging break the request it's logging.
+async function logActivity(env, request, discordId, action, detail = '') {
+  try {
+    await env.DB.prepare('INSERT INTO activity_log(at,discord_id,action,detail,ip) VALUES (?,?,?,?,?)')
+      .bind(Math.floor(Date.now() / 1000), discordId || null, action, String(detail).slice(0, 200),
+        request.headers.get('CF-Connecting-IP') || '').run();
+  } catch { /* table missing or DB busy */ }
+}
+
+// Admin "Website users" list. Never let it break logins or page loads.
+async function recordLogin(env, request, user) {
+  try {
+    const now = Math.floor(Date.now() / 1000), ip = request.headers.get('CF-Connecting-IP') || '';
+    await env.DB.prepare(`INSERT INTO website_users(discord_id,username,first_seen,last_seen,login_count,last_ip) VALUES (?,?,?,?,1,?)
+      ON CONFLICT(discord_id) DO UPDATE SET username=excluded.username,last_seen=excluded.last_seen,
+      login_count=login_count+1,last_ip=excluded.last_ip`).bind(user.id, user.global_name || user.username, now, now, ip).run();
+  } catch { /* table missing */ }
+}
+async function recordVisit(env, request, row, profile) {
+  try {
+    const now = Math.floor(Date.now() / 1000), ip = request.headers.get('CF-Connecting-IP') || '';
+    if (profile.fresh) await env.DB.prepare(`UPDATE website_users SET username=?,avatar_url=?,role=?,buyer=?,market_owner=?,shoutbox_writer=?,
+      last_seen=?,last_ip=? WHERE discord_id=?`).bind(row.username, profile.avatarUrl || '', profile.access.role || '',
+      profile.access.buyer ? 1 : 0, profile.access.marketOwner ? 1 : 0, profile.access.shoutboxWriter ? 1 : 0, now, ip, row.discord_id).run();
+    else await env.DB.prepare('UPDATE website_users SET last_seen=?,last_ip=? WHERE discord_id=?').bind(now, ip, row.discord_id).run();
+  } catch { /* table missing */ }
+}
+
+async function isBanned(env, discordId) {
+  try { return Boolean(await env.DB.prepare('SELECT 1 FROM banned_users WHERE discord_id=?').bind(discordId).first()); }
+  catch { return false; }
+}
+
 async function readCommunityBody(request) {
   if (!request.body) throw new Error('Missing body');
   const reader = request.body.getReader(), chunks = [];
@@ -93,7 +126,7 @@ async function getProfile(discordId, env) {
     const [access, avatarUrl] = await Promise.all([getDiscordAccess(discordId, env), getDiscordAvatar(discordId, env)]);
     const profile = { access, avatarUrl };
     profileCache.set(discordId, profile);
-    return profile;
+    return { ...profile, fresh: true };
   } catch {
     // Still signed in, Discord just didn't answer. Use the last result or plain member defaults.
     return profileCache.get(discordId) || { access: { role: 'Member', buyer: false, marketOwner: false, shoutboxWriter: false },
@@ -150,9 +183,12 @@ export default {
         const session = await env.DB.prepare('SELECT discord_id,username FROM website_sessions WHERE session_hash=? AND expires_at>?')
           .bind(await sha(token), Math.floor(Date.now() / 1000)).first();
         if (!session) return json(request, { error: 'Sign in with Discord first' }, 401);
-        return await handleAccountLicense(request, session.discord_id, { db: env.DB, secret: env.ACCOUNT_VAULT_SECRET, discordUsername: session.username,
+        const licenceResponse = await handleAccountLicense(request, session.discord_id, { db: env.DB, secret: env.ACCOUNT_VAULT_SECRET, discordUsername: session.username,
           syncBuyer: () => syncRedeemedBuyerRole(env, session.discord_id),
           limiter: env.COMMUNITY_LIMIT, readBody: readCommunityBody, reply: (value, status) => json(request, value, status) });
+        if (request.method === 'POST')
+          await logActivity(env, request, session.discord_id, licenceResponse.ok ? 'licence_redeemed' : 'licence_redeem_failed', `HTTP ${licenceResponse.status}`);
+        return licenceResponse;
       }
       const chatRoute = /^\/(chat|shoutbox)(?:\/([a-f0-9]{24})(\/mute)?)?$/.exec(url.pathname);
       if (chatRoute) {
@@ -191,10 +227,12 @@ export default {
           if (!message) return json(request, { error: 'Message not found' }, 404);
           if (!muteAction) {
             await env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(messageId).run();
+            await logActivity(env, request, session.discord_id, 'chat_message_removed', `${room} message by ${message.author_id}`);
             return json(request, { ok: true });
           }
           if (request.method === 'DELETE') {
             await env.DB.prepare('DELETE FROM chat_mutes WHERE discord_id=?').bind(message.author_id).run();
+            await logActivity(env, request, session.discord_id, 'chat_unmute', message.author_id);
             return json(request, { mutedUntil: 0 });
           }
           if (message.author_id === session.discord_id) return json(request, { error: 'You cannot mute yourself' }, 400);
@@ -205,6 +243,7 @@ export default {
           await env.DB.prepare(`INSERT INTO chat_mutes(discord_id,muted_until,moderator_id) VALUES (?,?,?)
             ON CONFLICT(discord_id) DO UPDATE SET muted_until=excluded.muted_until,moderator_id=excluded.moderator_id`)
             .bind(message.author_id, mutedUntil, session.discord_id).run();
+          await logActivity(env, request, session.discord_id, 'chat_mute', `${message.author_id} for ${data.duration}s`);
           return json(request, { mutedUntil });
         }
         const mute = await env.DB.prepare('SELECT muted_until FROM chat_mutes WHERE discord_id=?').bind(session.discord_id).first();
@@ -251,6 +290,7 @@ export default {
           if (post.author_id !== session.discord_id && !await hasMarketOwnerRole(session.discord_id, env))
             return json(request, { error: 'Not allowed' }, 403);
           await env.DB.prepare('DELETE FROM community_posts WHERE id=? AND kind=?').bind(postId, kind).run();
+          await logActivity(env, request, session.discord_id, 'post_removed', `${kind} post by ${post.author_id}`);
           return json(request, { ok: true });
         }
         if (kind === 'market') {
@@ -340,10 +380,16 @@ export default {
           console.log('Discord login rejected: invalid identity response');
           return redirect(`${SITE}/?login=failed`, [clear]);
         }
+        if (await isBanned(env, user.id)) {
+          await logActivity(env, request, user.id, 'login_banned', user.username);
+          return redirect(`${SITE}/?login=banned`, [clear]);
+        }
         const session = random(), now = Math.floor(Date.now() / 1000);
         stage = 'session-store';
         await env.DB.prepare('INSERT INTO website_sessions (session_hash,discord_id,username,expires_at) VALUES (?,?,?,?)')
           .bind(await sha(session), user.id, user.global_name || user.username, now + TIMEOUT).run();
+        await logActivity(env, request, user.id, 'login', user.username);
+        await recordLogin(env, request, user);
         const destination = requestCookies[RETURN] === 'forum' ? '/Forum' : requestCookies[RETURN] === 'market' ? '/Market' : requestCookies[RETURN] === 'chat' ? '/Chat' : '/';
         return redirect(SITE + destination, [clear, cookie(RETURN, '', 0), cookie(SESSION, session, TIMEOUT)]);
       }
@@ -354,9 +400,13 @@ export default {
         const row = await env.DB.prepare('SELECT discord_id FROM website_sessions WHERE session_hash=? AND expires_at>?')
           .bind(await sha(token), Math.floor(Date.now() / 1000)).first();
         if (!row) return json(request, { error: 'Sign in with Discord first' }, 401);
-        if (!await canDownload(row.discord_id, env)) return json(request, { error: 'You need an active licence to download' }, 403);
+        if (!await canDownload(row.discord_id, env)) {
+          await logActivity(env, request, row.discord_id, 'download_denied');
+          return json(request, { error: 'You need an active licence to download' }, 403);
+        }
         const object = await env.LOADER_BUCKET.get('ZestHub-Loader.exe');
         if (!object) return json(request, { error: 'The loader has not been uploaded yet' }, 404);
+        await logActivity(env, request, row.discord_id, 'download');
         const downloadName = /^[A-Za-z]{6,7}\.exe$/.test(object.customMetadata?.downloadName || '')
           ? object.customMetadata.downloadName : 'ZestHub-Loader.exe';
         return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream',
@@ -371,7 +421,8 @@ export default {
         const row = await env.DB.prepare('SELECT discord_id,username,expires_at FROM website_sessions WHERE session_hash=? AND expires_at>?')
           .bind(hash, now).first();
         if (!row) return json(request, { user: null, buyer: false });
-        const { access, avatarUrl } = await getProfile(row.discord_id, env);
+        const profile = await getProfile(row.discord_id, env), { access, avatarUrl } = profile;
+        await recordVisit(env, request, row, profile);
         const renew = [];
         if (Number.isInteger(row.expires_at) && row.expires_at < now + TIMEOUT - RENEW_AFTER) {
           await env.DB.prepare('UPDATE website_sessions SET expires_at=? WHERE session_hash=?').bind(now + TIMEOUT, hash).run();
@@ -395,6 +446,8 @@ export default {
   async scheduled(_event, env) {
     try { await env.DB.prepare('DELETE FROM website_sessions WHERE expires_at<=?').bind(Math.floor(Date.now() / 1000)).run(); }
     catch { console.error('Could not clean up expired sessions'); }
+    try { await env.DB.prepare('DELETE FROM activity_log WHERE at<?').bind(Math.floor(Date.now() / 1000) - 90 * 86400).run(); }
+    catch { /* activity log not set up yet */ }
     try { await retryRedeemedBuyerRoles(env); }
     catch { console.error('Website buyer roles require reconciliation'); }
     if (env.PAYMENTS_SANDBOX_ENABLED !== 'true' || !env.SANDBOX_DB || !env.PAYPAL_SANDBOX_WEBHOOK_ID ||

@@ -53,6 +53,51 @@ export default {
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://zesthub.win; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" };
     if (url.pathname === '/' && request.method === 'GET')
       return new Response(dashboard, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    if (url.pathname.startsWith('/api/users')) {
+      if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
+      if (request.method !== 'GET' && request.headers.get('Origin') !== url.origin)
+        return new Response('Forbidden', { status: 403, headers });
+      try {
+        if (url.pathname === '/api/users' && request.method === 'GET') {
+          const now = Math.floor(Date.now() / 1000);
+          const rows = await env.LICENSE_DB.prepare(`SELECT u.*,
+            b.reason AS ban_reason, b.banned_at,
+            (SELECT COUNT(*) FROM website_account_licenses a WHERE a.discord_id=u.discord_id) AS licence_count,
+            (SELECT MAX(l.expires_at) FROM website_account_licenses a JOIN licenses l ON l.id=a.license_id
+              WHERE a.discord_id=u.discord_id AND l.revoked=0) AS licence_expires,
+            EXISTS(SELECT 1 FROM website_account_licenses a JOIN licenses l ON l.id=a.license_id
+              WHERE a.discord_id=u.discord_id AND l.revoked=0 AND l.activated_at IS NOT NULL
+              AND (l.expires_at IS NULL OR l.expires_at>?)) AS licence_active,
+            (SELECT COUNT(*) FROM activity_log g WHERE g.discord_id=u.discord_id AND g.action='download') AS downloads,
+            (SELECT COUNT(*) FROM activity_log g WHERE g.discord_id=u.discord_id AND g.action='download_denied') AS denied_downloads
+            FROM website_users u LEFT JOIN banned_users b ON b.discord_id=u.discord_id
+            ORDER BY u.last_seen DESC LIMIT 2000`).bind(now).all();
+          return Response.json({ users: rows.results }, { headers });
+        }
+        const activity = /^\/api\/users\/(\d{15,22})\/activity$/.exec(url.pathname);
+        if (activity && request.method === 'GET') {
+          const rows = await env.LICENSE_DB.prepare('SELECT at,action,detail,ip FROM activity_log WHERE discord_id=? ORDER BY id DESC LIMIT 200')
+            .bind(activity[1]).all();
+          return Response.json({ activity: rows.results }, { headers });
+        }
+        const ban = /^\/api\/users\/(\d{15,22})\/(ban|unban)$/.exec(url.pathname);
+        if (ban && request.method === 'POST') {
+          const [, id, action] = ban;
+          if (action === 'ban') {
+            const length = Number(request.headers.get('Content-Length') || '0');
+            if (length > 1024) return new Response('Invalid request', { status: 400, headers });
+            const body = length ? await request.json() : {};
+            const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+            await env.LICENSE_DB.prepare('INSERT OR REPLACE INTO banned_users(discord_id,reason,banned_at) VALUES (?,?,?)')
+              .bind(id, reason, Math.floor(Date.now() / 1000)).run();
+            // Log them out everywhere right away.
+            await env.LICENSE_DB.prepare('DELETE FROM website_sessions WHERE discord_id=?').bind(id).run();
+          } else await env.LICENSE_DB.prepare('DELETE FROM banned_users WHERE discord_id=?').bind(id).run();
+          return Response.json({ ok: true }, { headers });
+        }
+      } catch { return new Response('Database error. Run discord-login/security-schema.sql first.', { status: 503, headers }); }
+      return new Response('Not found', { status: 404, headers });
+    }
     if (url.pathname.startsWith('/api/licenses')) {
       if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
       if (request.method !== 'GET' && request.headers.get('Origin') !== url.origin)

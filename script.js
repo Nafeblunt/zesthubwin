@@ -200,8 +200,9 @@ logoutButton.addEventListener("click", async () => {
   }
 });
 
-if (new URLSearchParams(window.location.search).get("login") === "failed") {
-  loginStatus.textContent = "Discord login was cancelled or failed Please try again";
+const loginResult = new URLSearchParams(window.location.search).get("login");
+if (loginResult === "failed" || loginResult === "banned") {
+  loginStatus.textContent = loginResult === "banned" ? "This Discord account is banned from Zest Hub" : "Discord login was cancelled or failed Please try again";
   window.history.replaceState({}, "", window.location.pathname);
 }
 updateLogin();

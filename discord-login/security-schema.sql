@@ -42,3 +42,14 @@ INSERT OR IGNORE INTO website_users(discord_id,username,first_seen,last_seen)
   SELECT discord_id, MAX(username), unixepoch(), unixepoch() FROM website_sessions GROUP BY discord_id;
 INSERT OR IGNORE INTO website_users(discord_id,username,first_seen,last_seen)
   SELECT discord_id, MAX(discord_username), MIN(redeemed_at), MAX(redeemed_at) FROM website_account_licenses GROUP BY discord_id;
+-- Anyone who ever posted in chat, the shoutbox, forum or market, even if they're not logged in right now.
+INSERT OR IGNORE INTO website_users(discord_id,username,avatar_url,first_seen,last_seen)
+  SELECT author_id, MAX(author_name), MAX(author_avatar), MIN(created_at), MAX(created_at) FROM public_chat_messages GROUP BY author_id;
+INSERT OR IGNORE INTO website_users(discord_id,username,avatar_url,first_seen,last_seen)
+  SELECT author_id, MAX(author_name), MAX(author_avatar), MIN(created_at), MAX(created_at) FROM chat_messages GROUP BY author_id;
+INSERT OR IGNORE INTO website_users(discord_id,username,first_seen,last_seen)
+  SELECT author_id, MAX(author_name), MIN(created_at), MAX(created_at) FROM community_posts GROUP BY author_id;
+-- Anyone in the activity log (logins, downloads, redeems since the log was added).
+INSERT OR IGNORE INTO website_users(discord_id,username,first_seen,last_seen)
+  SELECT discord_id, MAX(CASE WHEN action='login' THEN detail END), MIN(at), MAX(at) FROM activity_log
+  WHERE discord_id IS NOT NULL GROUP BY discord_id HAVING MAX(CASE WHEN action='login' THEN detail END) IS NOT NULL;

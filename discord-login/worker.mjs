@@ -51,12 +51,15 @@ async function recordLogin(env, request, user) {
   } catch { /* table missing */ }
 }
 async function recordVisit(env, request, row, profile) {
+  // Insert as well as update, so people who were already logged in still end up on the list.
   try {
     const now = Math.floor(Date.now() / 1000), ip = request.headers.get('CF-Connecting-IP') || '';
-    if (profile.fresh) await env.DB.prepare(`UPDATE website_users SET username=?,avatar_url=?,role=?,buyer=?,market_owner=?,shoutbox_writer=?,
-      last_seen=?,last_ip=? WHERE discord_id=?`).bind(row.username, profile.avatarUrl || '', profile.access.role || '',
-      profile.access.buyer ? 1 : 0, profile.access.marketOwner ? 1 : 0, profile.access.shoutboxWriter ? 1 : 0, now, ip, row.discord_id).run();
-    else await env.DB.prepare('UPDATE website_users SET last_seen=?,last_ip=? WHERE discord_id=?').bind(now, ip, row.discord_id).run();
+    await env.DB.prepare(`INSERT INTO website_users(discord_id,username,first_seen,last_seen,last_ip) VALUES (?,?,?,?,?)
+      ON CONFLICT(discord_id) DO UPDATE SET username=excluded.username,last_seen=excluded.last_seen,last_ip=excluded.last_ip`)
+      .bind(row.discord_id, row.username, now, now, ip).run();
+    if (profile.fresh) await env.DB.prepare(`UPDATE website_users SET avatar_url=?,role=?,buyer=?,market_owner=?,shoutbox_writer=?
+      WHERE discord_id=?`).bind(profile.avatarUrl || '', profile.access.role || '', profile.access.buyer ? 1 : 0,
+      profile.access.marketOwner ? 1 : 0, profile.access.shoutboxWriter ? 1 : 0, row.discord_id).run();
   } catch { /* table missing */ }
 }
 

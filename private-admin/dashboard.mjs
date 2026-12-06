@@ -32,7 +32,7 @@ let webUsers=[];
 function ago(n){if(!n)return '—';const s=now()-n;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function field(grid,label,value,cls){const d=el('div',cls);d.append(el('span','',label),document.createTextNode(value===null||value===undefined||value===''?'—':String(value)));grid.append(d)}
-function roleText(u){const list=[];if(u.role)list.push(u.role);if(u.market_owner)list.push('Zest Owner');else if(u.shoutbox_writer)list.push('Dev');return list.join(' · ')||'Not loaded yet'}
+function roleText(u){if(u.role==='Not in server')return 'Not in the Discord server';const list=[];if(u.role)list.push(u.role);if(u.market_owner)list.push('Zest Owner');else if(u.shoutbox_writer)list.push('Dev');return list.join(' · ')||'Not loaded yet'}
 function renderUsers(){const q=$('user-search').value.trim().toLowerCase();const root=$('website-table');root.replaceChildren();root.className='';
 const items=webUsers.filter(u=>!q||[u.username,u.discord_id,u.last_ip,...licenses.filter(l=>l.discord_id===u.discord_id).map(l=>l.username)].some(v=>String(v||'').toLowerCase().includes(q)));
 const paid=webUsers.filter(u=>u.licence_active).length;

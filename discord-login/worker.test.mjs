@@ -207,3 +207,24 @@ test('successful login returns community visitors to the requested page', async 
     }
   } finally { globalThis.fetch = original; }
 });
+test('the Buyer role alone cannot download once the licence is expired or missing', async () => {
+  const original = globalThis.fetch;
+  let reads = 0, activeLicence = false;
+  const config = { ...env, DISCORD_BOT_TOKEN: 'test', DISCORD_GUILD_ID: '123456789012345678',
+    DISCORD_BUYER_ROLE_ID: '123456789012345680',
+    DB: { prepare: query => ({ bind: () => ({ first: async () =>
+      query.includes('website_account_licenses') ? (activeLicence ? { 1: 1 } : null) : { discord_id: '111111111111111111' } }) }) },
+    LOADER_BUCKET: { get: async () => { reads++; return { body: 'loader' }; } } };
+  const request = () => new Request('https://login.zesthub.win/download-loader', { headers: { Cookie: '__Host-zest_session=' + 'a'.repeat(64) } });
+  try {
+    globalThis.fetch = async url => String(url).endsWith('/roles')
+      ? Response.json([{ id: config.DISCORD_BUYER_ROLE_ID, position: 2 }])
+      : String(url).includes('/members/') ? Response.json({ roles: [config.DISCORD_BUYER_ROLE_ID] })
+      : Response.json({ owner_id: '999999999999999999' });
+    assert.equal((await worker.fetch(request(), config)).status, 403);
+    assert.equal(reads, 0);
+    activeLicence = true;
+    assert.equal((await worker.fetch(request(), config)).status, 200);
+    assert.equal(reads, 1);
+  } finally { globalThis.fetch = original; }
+});

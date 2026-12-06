@@ -13,6 +13,7 @@ const RETURN = '__Host-zest_return';
 // Sessions last 30 days and get renewed (at most once a day) while you keep using the site.
 const TIMEOUT = 30 * 86400;
 const RENEW_AFTER = 86400;
+const CHAT_COOLDOWN = 3;
 // Last good Discord lookup per user, so a Discord rate limit or outage doesn't look like a logout.
 const profileCache = new Map();
 const random = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
@@ -98,6 +99,19 @@ async function getProfile(discordId, env) {
     return profileCache.get(discordId) || { access: { role: 'Member', buyer: false, marketOwner: false, shoutboxWriter: false },
       avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png' };
   }
+}
+
+// The Buyer role alone isn't enough: Discord roles are never taken away when a licence runs out,
+// so the loader also needs a licence on this account that is still active. Staff skip the licence check.
+async function canDownload(discordId, env) {
+  const access = await getDiscordAccess(discordId, env);
+  if (!access.buyer) return false;
+  if (access.marketOwner || access.shoutboxWriter) return true;
+  const now = Math.floor(Date.now() / 1000);
+  const active = await env.DB.prepare(`SELECT 1 FROM website_account_licenses a JOIN licenses l ON l.id=a.license_id
+    WHERE a.discord_id=? AND l.revoked=0 AND l.activated_at IS NOT NULL AND (l.expires_at IS NULL OR l.expires_at>?)
+    AND NOT EXISTS(SELECT 1 FROM banned_devices b WHERE b.hwid_hash=l.hwid_hash) LIMIT 1`).bind(discordId, now).first();
+  return Boolean(active);
 }
 
 export async function hasBuyerAccess(discordId, env) { return (await getDiscordAccess(discordId, env)).buyer; }
@@ -195,6 +209,10 @@ export default {
         }
         const mute = await env.DB.prepare('SELECT muted_until FROM chat_mutes WHERE discord_id=?').bind(session.discord_id).first();
         if (mute?.muted_until > Math.floor(Date.now() / 1000)) return json(request, { error: 'You are muted', mutedUntil: mute.muted_until }, 403);
+        // Hard per-user cooldown in the database. The Cloudflare limiter lets bursts sent at the same instant slip through.
+        const last = await env.DB.prepare(`SELECT MAX(created_at) AS at FROM ${table} WHERE author_id=?`).bind(session.discord_id).first();
+        if (last?.at && Math.floor(Date.now() / 1000) - last.at < Number(env.CHAT_COOLDOWN_SECONDS ?? CHAT_COOLDOWN))
+          return json(request, { error: 'Slow down a bit' }, 429);
         let data;
         try { data = await readCommunityBody(request); } catch { return json(request, { error: 'Invalid message' }, 400); }
         const body = typeof data?.body === 'string' ? data.body.trim() : '';
@@ -336,7 +354,7 @@ export default {
         const row = await env.DB.prepare('SELECT discord_id FROM website_sessions WHERE session_hash=? AND expires_at>?')
           .bind(await sha(token), Math.floor(Date.now() / 1000)).first();
         if (!row) return json(request, { error: 'Sign in with Discord first' }, 401);
-        if (!await hasBuyerAccess(row.discord_id, env)) return json(request, { error: 'Buyer role required' }, 403);
+        if (!await canDownload(row.discord_id, env)) return json(request, { error: 'You need an active licence to download' }, 403);
         const object = await env.LOADER_BUCKET.get('ZestHub-Loader.exe');
         if (!object) return json(request, { error: 'The loader has not been uploaded yet' }, 404);
         const downloadName = /^[A-Za-z]{6,7}\.exe$/.test(object.customMetadata?.downloadName || '')

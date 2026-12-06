@@ -23,7 +23,7 @@ async function setup(t) {
   return { sql, env: { DB, DISCORD_CLIENT_ID: 'test', DISCORD_CLIENT_SECRET: 'test', DISCORD_BOT_TOKEN: 'test',
     DISCORD_GUILD_ID: '123456789012345678', DISCORD_BUYER_ROLE_ID: '123456789012345680',
     DISCORD_OWNER_ROLE_ID: '123456789012345679', DISCORD_DEV_ROLE_ID: '123456789012345681',
-    COMMUNITY_LIMIT: { limit: async () => ({ success: true }) } } };
+    COMMUNITY_LIMIT: { limit: async () => ({ success: true }) }, CHAT_COOLDOWN_SECONDS: 0 } };
 }
 function request({ method = 'GET', signedIn = false, body, origin = 'https://zesthub.win', room = 'chat', sessionToken = token } = {}) {
   return new Request('https://login.zesthub.win/' + room, { method,
@@ -205,4 +205,14 @@ test('mute actions reject members, spoofed origins, invalid durations and self-m
   assert.equal((await mute({ body: { duration: -1 } })).status, 400);
   globalThis.fetch = async () => new Response(null, { status: 503 });
   assert.equal((await mute()).status, 503);
+});
+
+test('a burst of messages from one user is cut off by the cooldown', async t => {
+  const { env } = await setup(t);
+  env.CHAT_COOLDOWN_SECONDS = 3;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ avatar: null, discriminator: '0' }));
+  const statuses = [];
+  for (let i = 0; i < 5; i++)
+    statuses.push((await worker.fetch(request({ method: 'POST', signedIn: true, body: { body: 'rate test ' + i } }), env)).status);
+  assert.deepEqual(statuses, [201, 429, 429, 429, 429]);
 });

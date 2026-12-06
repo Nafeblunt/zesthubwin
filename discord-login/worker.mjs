@@ -169,8 +169,53 @@ async function getDiscordAvatar(discordId, env) {
   return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
 }
 
+// Requests that look like someone poking at the site. Logged for the admin Log console.
+const SUSPICIOUS = { 400: 'bad_request', 401: 'not_signed_in', 403: 'forbidden', 404: 'unknown_path', 405: 'wrong_method',
+  429: 'rate_limited', 500: 'server_error', 503: 'server_error' };
+// Per-IP cap so a scanner hammering the site can't flood the database (per Cloudflare isolate).
+const securityBudget = new Map();
+function withinBudget(ip) {
+  const minute = Math.floor(Date.now() / 60000), entry = securityBudget.get(ip);
+  if (!entry || entry.minute !== minute) { securityBudget.set(ip, { minute, count: 1 }); if (securityBudget.size > 5000) securityBudget.clear(); return true; }
+  return ++entry.count <= 20;
+}
+async function logSuspicious(request, response, env) {
+  const url = new URL(request.url), status = response.status;
+  // Normal noise: browsers asking for a favicon or robots.txt, and the login page's own failed-login redirect.
+  if (status === 404 && /^\/(favicon\.ico|robots\.txt|apple-touch-icon.*)$/.test(url.pathname)) return;
+  let action = SUSPICIOUS[status];
+  if (!action) return;
+  const origin = request.headers.get('Origin');
+  if (status === 403 && origin && origin !== SITE) action = 'wrong_origin';
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  if (!withinBudget(ip)) return;
+  const country = request.cf?.country || '';
+  const agent = (request.headers.get('User-Agent') || '').slice(0, 80);
+  const detail = `${request.method} ${url.pathname}${url.search ? '?…' : ''} · ${status}` +
+    (origin && origin !== SITE ? ` · origin ${origin.slice(0, 60)}` : '') + (country ? ` · ${country}` : '') + (agent ? ` · ${agent}` : '');
+  let discordId = null;
+  const token = cookies(request)[SESSION];
+  if (token && /^[a-f0-9]{64}$/.test(token)) {
+    try {
+      discordId = (await env.DB.prepare('SELECT discord_id FROM website_sessions WHERE session_hash=?').bind(await sha(token)).first())?.discord_id || null;
+    } catch { /* ignore */ }
+  }
+  await logActivity(env, request, discordId, 'sec_' + action, detail);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const response = await handle(request, env);
+    if (env.DB && SUSPICIOUS[response.status]) {
+      const job = logSuspicious(request, response, env).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
+    }
+    return response;
+  },
+  async scheduled(event, env) { return scheduled(event, env); }
+};
+
+async function handle(request, env) {
     const url = new URL(request.url);
     if (!env.DB || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return json(request, { error: 'Login is not configured' }, 503);
     let stage = 'request';
@@ -445,8 +490,9 @@ export default {
       if (url.pathname === '/callback') return redirect(`${SITE}/?login=failed`, [cookie(STATE, '', 0)]);
       return json(request, { error: 'Login temporarily unavailable' }, 503);
     }
-  },
-  async scheduled(_event, env) {
+}
+
+async function scheduled(_event, env) {
     try { await env.DB.prepare('DELETE FROM website_sessions WHERE expires_at<=?').bind(Math.floor(Date.now() / 1000)).run(); }
     catch { console.error('Could not clean up expired sessions'); }
     try { await env.DB.prepare('DELETE FROM activity_log WHERE at<?').bind(Math.floor(Date.now() / 1000) - 90 * 86400).run(); }
@@ -475,4 +521,3 @@ export default {
       }
     }
   }
-};

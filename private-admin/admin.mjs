@@ -53,6 +53,33 @@ export default {
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://zesthub.win; script-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" };
     if (url.pathname === '/' && request.method === 'GET')
       return new Response(dashboard, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    if (url.pathname === '/api/logs' && request.method === 'GET') {
+      if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
+      try {
+        const after = Number(url.searchParams.get('after') || '0');
+        if (!Number.isSafeInteger(after) || after < 0) return new Response('Invalid cursor', { status: 400, headers });
+        const rows = await env.LICENSE_DB.prepare(`SELECT g.id,g.at,g.discord_id,g.action,g.detail,g.ip,u.username
+          FROM activity_log g LEFT JOIN website_users u ON u.discord_id=g.discord_id
+          WHERE g.id>? ORDER BY g.id DESC LIMIT 500`).bind(after).all();
+        const since = Math.floor(Date.now() / 1000) - 86400;
+        const [totals, ips] = await Promise.all([
+          env.LICENSE_DB.prepare(`SELECT
+              SUM(action LIKE 'sec_%') AS suspicious,
+              SUM(action IN ('sec_wrong_origin','sec_forbidden')) AS blocked,
+              SUM(action='sec_rate_limited') AS rate_limited,
+              SUM(action IN ('download_denied','licence_redeem_failed','login_banned')) AS denied,
+              SUM(action='login') AS logins,
+              COUNT(DISTINCT CASE WHEN action LIKE 'sec_%' THEN ip END) AS suspicious_ips
+            FROM activity_log WHERE at>=?`).bind(since).first(),
+          env.LICENSE_DB.prepare(`SELECT g.ip, COUNT(*) AS hits, MAX(g.at) AS last_at,
+              MAX(u.username) AS username, MAX(g.discord_id) AS discord_id
+            FROM activity_log g LEFT JOIN website_users u ON u.discord_id=g.discord_id
+            WHERE g.at>=? AND (g.action LIKE 'sec_%' OR g.action IN ('download_denied','licence_redeem_failed','login_banned')) AND g.ip<>''
+            GROUP BY g.ip ORDER BY hits DESC LIMIT 10`).bind(since).all()
+        ]);
+        return Response.json({ logs: rows.results, totals, topIps: ips.results }, { headers });
+      } catch { return new Response('Database error. Run discord-login/security-schema.sql first.', { status: 503, headers }); }
+    }
     if (url.pathname.startsWith('/api/users')) {
       if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
       if (request.method !== 'GET' && request.headers.get('Origin') !== url.origin)

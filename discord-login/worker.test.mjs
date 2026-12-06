@@ -246,3 +246,17 @@ test('banned Discord accounts cannot log in and get no session', async () => {
     assert.equal(writes.some(sql => sql.includes('activity_log')), true);
   } finally { globalThis.fetch = original; }
 });
+test('suspicious requests are written to the activity log for the admin console', async () => {
+  const logged = [];
+  const DB = { prepare: sql => ({ bind: (...args) => ({ first: async () => null,
+    run: async () => { if (sql.includes('activity_log')) logged.push(args); } }) }) };
+  const config = { ...env, DB };
+  const ip = { 'CF-Connecting-IP': '203.0.113.9' };
+  await worker.fetch(new Request('https://login.zesthub.win/me', { headers: { Origin: 'https://evil.example', ...ip } }), config);
+  await worker.fetch(new Request('https://login.zesthub.win/wp-admin/setup.php', { headers: ip }), config);
+  await worker.fetch(new Request('https://login.zesthub.win/favicon.ico', { headers: ip }), config);
+  const actions = logged.map(row => row[2]);
+  assert.deepEqual(actions, ['sec_wrong_origin', 'sec_unknown_path']);
+  assert.match(logged[0][3], /GET \/me · 403 · origin https:\/\/evil\.example/);
+  assert.equal(logged[1][4], '203.0.113.9');
+});

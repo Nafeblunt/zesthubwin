@@ -69,7 +69,9 @@ export default {
               WHERE a.discord_id=u.discord_id AND l.revoked=0 AND l.activated_at IS NOT NULL
               AND (l.expires_at IS NULL OR l.expires_at>?)) AS licence_active,
             (SELECT COUNT(*) FROM activity_log g WHERE g.discord_id=u.discord_id AND g.action='download') AS downloads,
-            (SELECT COUNT(*) FROM activity_log g WHERE g.discord_id=u.discord_id AND g.action='download_denied') AS denied_downloads
+            (SELECT COUNT(*) FROM activity_log g WHERE g.discord_id=u.discord_id AND g.action='download_denied') AS denied_downloads,
+            (SELECT g.action FROM activity_log g WHERE g.discord_id=u.discord_id ORDER BY g.id DESC LIMIT 1) AS last_action,
+            (SELECT g.at FROM activity_log g WHERE g.discord_id=u.discord_id ORDER BY g.id DESC LIMIT 1) AS last_action_at
             FROM website_users u LEFT JOIN banned_users b ON b.discord_id=u.discord_id
             ORDER BY u.last_seen DESC LIMIT 2000`).bind(now).all();
           return Response.json({ users: rows.results }, { headers });

@@ -50,7 +50,7 @@ export default {
     if (!env.DLL_BUCKET || !await authorize(request, env)) return new Response('Forbidden', { status: 403 });
     const url = new URL(request.url);
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://zesthub.win; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" };
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://zesthub.win; script-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" };
     if (url.pathname === '/' && request.method === 'GET')
       return new Response(dashboard, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     if (url.pathname.startsWith('/api/users')) {

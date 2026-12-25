@@ -49,12 +49,31 @@ button, input, textarea, select {
   display: grid;
   position: relative;
   z-index: 1;
-  gap: 16px;
+  gap: 12px;
   width: min(100%, 360px);
 }
 
+.entry-panel,
+.entry-button-panel {
+  box-sizing: border-box;
+  border: 1px solid #39343f;
+  border-radius: 14px;
+  background: #1c1b20;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 25%);
+}
+
+.entry-panel {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.entry-button-panel {
+  padding: 10px;
+}
+
 .entry-form h1 {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 
 .entry-form input {
@@ -74,6 +93,7 @@ button, input, textarea, select {
 }
 
 .entry-form button {
+  width: 100%;
   background: #a58aff;
   color: #15101f;
 }

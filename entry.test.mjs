@@ -46,6 +46,8 @@ test("creates animated stars across the entry screen", () => {
 test("entry screen is the only visible initial page content", () => {
   assert.equal((html.match(/<body>/g) || []).length, 1);
   assert.match(html, /<form id="entry-form"/);
+  assert.match(html, /<div class="entry-panel">\s*<h1>Zest Hub<\/h1>/);
+  assert.match(html, /<div class="entry-button-panel">\s*<button type="submit">Log in<\/button>/);
   assert.match(html, /<div id="site-content" hidden>/);
   assert.match(html, /<input type="password" id="Password"/);
   for (const id of ["Username", "Password", "Invite"]) {

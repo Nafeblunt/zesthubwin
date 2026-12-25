@@ -15,15 +15,33 @@ function loadEntry(saved = false) {
   };
   const entry = { hidden: false };
   const siteContent = { hidden: true };
+  const stars = [];
+  const starsContainer = { appendChild(star) { stars.push(star); } };
   const values = new Map(saved ? [["zest:entry-complete", "1"]] : []);
-  const document = { getElementById(id) { return ({ "entry-form": form, entry, "site-content": siteContent })[id]; } };
+  const document = {
+    getElementById(id) { return ({ "entry-form": form, entry, "site-content": siteContent })[id]; },
+    querySelector(selector) { return selector === ".Stars" ? starsContainer : null; },
+    createElement() { return { style: { setProperty(name, value) { this[name] = value; } } }; },
+  };
   const sessionStorage = {
     getItem(key) { return values.get(key); },
     setItem(key, value) { values.set(key, value); },
   };
   runInNewContext(script, { document, sessionStorage });
-  return { listeners, form, entry, siteContent, values };
+  return { listeners, form, entry, siteContent, values, stars };
 }
+
+test("creates animated stars across the entry screen", () => {
+  const page = loadEntry();
+  assert.equal(page.stars.length, 100);
+  for (const star of page.stars) {
+    assert.equal(star.className, "star");
+    assert.match(star.style.left, /^\d+(?:\.\d+)?%$/);
+    assert.match(star.style.top, /^\d+(?:\.\d+)?%$/);
+    assert.match(star.style.animationDuration, /s$/);
+    assert.match(star.style["--drift"], /px$/);
+  }
+});
 
 test("entry screen is the only visible initial page content", () => {
   assert.equal((html.match(/<body>/g) || []).length, 1);

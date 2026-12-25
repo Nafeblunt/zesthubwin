@@ -37,14 +37,18 @@ button, input, textarea, select {
 
 .entry:not([hidden]) {
   display: grid;
+  position: relative;
   min-height: 100vh;
   place-items: center;
   box-sizing: border-box;
   padding: 24px;
+  overflow: hidden;
 }
 
 .entry-form {
   display: grid;
+  position: relative;
+  z-index: 1;
   gap: 16px;
   width: min(100%, 360px);
 }
@@ -80,6 +84,28 @@ button, input, textarea, select {
   animation: fadeIn .45s ease-out;
 }
 
+.Stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px #a58aff;
+  animation: star-drift linear infinite;
+}
+
+@keyframes star-drift {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  20% { opacity: 1; }
+  80% { opacity: .7; }
+  100% { opacity: 0; transform: translate3d(var(--drift), -25vh, 0); }
+}
 
 /* 3. Buttons
    ========================================================================== */
@@ -1310,6 +1336,10 @@ body[data-community="forum"] .community-main > .chat:nth-child(2) {
    ========================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
+  .star {
+    animation: none;
+  }
+
   .site-enter > #site-header,
   .site-enter > main,
   .site-enter > .chat,

@@ -1,5 +1,6 @@
 *
 !index.html
+!entry.js
 !script.js
 !shell.js
 !community.js
@@ -18,6 +19,9 @@ Market/*
 !Chat/
 Chat/*
 !Chat/index.html
+!docs/
+docs/*
+!docs/index.html
 !payments/
 payments/*
 !payments/sandbox.html

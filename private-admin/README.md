@@ -2,12 +2,12 @@
 
 ## Game uploads
 
-Files > Game DLL selects Counter-Strike 2 or Fallout 76. Uploads use the fixed
-storage keys `ZestHub.dll` and `Fallout76ESP.dll`, respectively. A Fallout upload
+Files > Game files selects Counter-Strike 2, Fallout 76, or Roblox. Uploads use the fixed
+storage keys `ZestHub.dll`, `Fallout76ESP.dll`, and `ZesthubRoblox.exe`, respectively. A Fallout upload
 does not replace CS2. Upload the new loader EXE separately under Website loader.
 
 The loader signs in through `POST /authenticate` without reading a DLL, then
-requests `POST /download` with `game: "cs2"` or `game: "fallout76"` when launching.
+requests `POST /download` with `game: "cs2"`, `game: "fallout76"`, or `game: "roblox"` when launching.
 The same existing license and device checks gate both games. Missing `game` still
 selects CS2 for older loaders; unknown IDs are rejected. Download responses include
 `X-Zest-Game`, which the new loader checks before accepting a DLL. No schema or
@@ -95,3 +95,8 @@ Run `npm test` for local access-denial tests and `npx wrangler deploy --dry-run`
 to check bundling. A dry run does not verify your Access policy, R2 privacy, or
 the actual deployed route. Confirm those settings and a successful owner login
 before relying on this setup.
+
+Roblox releases use the existing owner-authenticated upload and licensed download
+routes. Upload `x64/Release/ZesthubRoblox.exe` after rebuilding Roblox. Replacing
+this object updates the build served on the next download; GitHub is not used.
+The shared website loader remains a separate `ZestHub-Loader.exe` upload.

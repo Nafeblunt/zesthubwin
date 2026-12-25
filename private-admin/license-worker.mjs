@@ -49,10 +49,10 @@ export default {
         return Response.json({ ok: true, profile: { discordName } }, { headers: { 'Cache-Control': 'no-store' } });
       }
       const object = await env.DLL_BUCKET.get(game.objectKey);
-      if (!object) return fail(404, 'This game DLL has not been uploaded');
+      if (!object) return fail(404, 'This game file has not been uploaded');
       if (object.size < 64 || object.size > 256 * 1024 * 1024) return fail(503, 'Download unavailable');
       return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream',
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Zest-Game': input.game ?? 'cs2' } });
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Zest-Game': input.game ?? 'cs2', 'X-Zest-Format': game.format } });
     } catch { return fail(503, 'Unavailable'); }
   }
 };

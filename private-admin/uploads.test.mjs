@@ -40,3 +40,35 @@ test('dashboard upload handler sends Fallout selection and restores controls',as
   assert.equal(requests[0].url,'/upload?game=fallout76');assert.equal(requests[0].options.method,'PUT');
   assert.equal(nodes.status.textContent,'Fallout 76 DLL uploaded.');assert.equal(select.disabled,false);assert.equal(button.disabled,false);
 });
+
+test('Roblox upload is isolated from both DLLs and the shared loader', async()=>{
+  const f=fixture('roblox');
+  assert.equal((await upload(f.request,f.env)).status,200);
+  assert.deepEqual(f.writes.map(x=>x.key),['ZesthubRoblox.exe']);
+});
+test('dashboard offers Roblox executable uploads',()=>{
+  assert.match(dashboard,/value="roblox"/);
+  assert.match(dashboard,/Upload game file/);
+});
+
+test('Roblox dashboard submits the Roblox target and reports an EXE upload',async()=>{
+  const script=dashboard.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const button={disabled:false};
+  const select={value:'roblox',selectedIndex:0,options:[{text:'Roblox'}],disabled:false};
+  const nodes={file:{files:[new Blob([new Uint8Array(64)])]},'dll-game':select,status:{textContent:''},upload:{}};
+  const requests=[];
+  const context=vm.createContext({$:id=>nodes[id],encodeURIComponent,fetch:async(url,options)=>{requests.push({url,options});return {ok:true};}});
+  vm.runInContext(script.split('\n').find(line=>line.startsWith("$('upload').onsubmit=")),context);
+  await nodes.upload.onsubmit({preventDefault(){},currentTarget:{querySelector:()=>button}});
+  assert.equal(requests[0].url,'/upload?game=roblox');
+  assert.equal(nodes.status.textContent,'Roblox EXE uploaded.');
+  assert.equal(select.disabled,false);assert.equal(button.disabled,false);
+});
+test('changing the selected game clears the file and uses the right extension',()=>{
+  const script=dashboard.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes={'dll-game':{value:'roblox'},file:{accept:'.dll',value:'previous.dll'},status:{textContent:''}};
+  const context=vm.createContext({$:id=>nodes[id]});
+  vm.runInContext(script.split('\n').find(line=>line.startsWith("$('dll-game').onchange=")),context);
+  nodes['dll-game'].onchange();assert.equal(nodes.file.accept,'.exe');assert.equal(nodes.file.value,'');
+  nodes['dll-game'].value='cs2';nodes['dll-game'].onchange();assert.equal(nodes.file.accept,'.dll');
+});

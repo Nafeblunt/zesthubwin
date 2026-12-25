@@ -5,7 +5,7 @@
       star.className = 'star';
       star.style.left = `${Math.random() * 100}%`;
       star.style.top = `${Math.random() * 100}%`;
-      star.style.animationDuration = `${Math.random() * 6 + 7}s`;
+      star.style.animationDuration = `${Math.random() * 13 + 12}s`;
       star.style.animationDelay = `${Math.random() * -13}s`;
       star.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
       container.appendChild(star);

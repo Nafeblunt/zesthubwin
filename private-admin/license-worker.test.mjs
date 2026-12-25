@@ -44,6 +44,8 @@ test('license claim, device reset, ban, expiry and revocation gate storage', asy
   assert.equal(downloads,previous,'authentication must not require a DLL upload');
   assert.equal(await attempt(username,'device-three','fallout76'),200);
   assert.equal(objects.at(-1),'Fallout76ESP.dll');
+  assert.equal(await attempt(username,'device-three','roblox'),200);
+  assert.equal(objects.at(-1),'ZesthubRoblox.exe');
   assert.equal(await attempt(username,'device-three','cs2'),200);
   assert.equal(objects.at(-1),'ZestHub.dll');
   for(const game of ['unknown','constructor','__proto__','../ZestHub.dll','']){

@@ -220,6 +220,36 @@ async function handle(request, env) {
     if (!env.DB || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return json(request, { error: 'Login is not configured' }, 503);
     let stage = 'request';
     try {
+      if (url.pathname === '/entry/invite') {
+        if (request.headers.get('Origin') !== SITE) return json(request, { error: 'Forbidden' }, 403);
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
+          'Access-Control-Allow-Origin': SITE, 'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin'
+        } });
+        if (request.method !== 'POST') return json(request, { error: 'Method not allowed' }, 405);
+        const token = cookies(request)[SESSION];
+        if (!token || !/^[a-f0-9]{64}$/.test(token)) return json(request, { error: 'Sign in with Discord first' }, 401);
+        const session = await env.DB.prepare('SELECT discord_id FROM website_sessions WHERE session_hash=? AND expires_at>?')
+          .bind(await sha(token), Math.floor(Date.now() / 1000)).first();
+        if (!session) return json(request, { error: 'Sign in with Discord first' }, 401);
+        if (!env.COMMUNITY_LIMIT || !(await env.COMMUNITY_LIMIT.limit({ key: `site-invite:${session.discord_id}` })).success)
+          return json(request, { error: 'Too many attempts. Please wait a moment.' }, 429);
+        let body;
+        try { body = await readCommunityBody(request); }
+        catch { return json(request, { error: 'Enter a valid invite code' }, 400); }
+        const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+        if (!/^[A-Z0-9-]{6,64}$/.test(code)) return json(request, { error: 'Enter a valid invite code' }, 400);
+        const hash = await sha(`site-invite:${code}`), now = Math.floor(Date.now() / 1000);
+        const redemption = await env.DB.prepare(`INSERT OR IGNORE INTO site_invite_redemptions(discord_id,code_hash,redeemed_at)
+          SELECT ?,code_hash,? FROM site_invites WHERE code_hash=? AND (expires_at IS NULL OR expires_at>?)
+          AND (max_uses=0 OR (SELECT COUNT(*) FROM site_invite_redemptions WHERE code_hash=site_invites.code_hash)<max_uses)`)
+          .bind(session.discord_id, now, hash, now).run();
+        const access = redemption.meta?.changes > 0 || Boolean(await env.DB.prepare('SELECT 1 FROM site_invite_redemptions WHERE discord_id=?')
+          .bind(session.discord_id).first());
+        if (!access) return json(request, { error: 'That invite code is invalid, expired, or used up' }, 400);
+        await logActivity(env, request, session.discord_id, 'site_invite_redeemed');
+        return json(request, { ok: true });
+      }
       if (url.pathname === '/account/license') {
         if (request.headers.get('Origin') !== SITE) return json(request, { error: 'Forbidden' }, 403);
         if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
@@ -470,13 +500,15 @@ async function handle(request, env) {
           .bind(hash, now).first();
         if (!row) return json(request, { user: null, buyer: false });
         const profile = await getProfile(row.discord_id, env), { access, avatarUrl } = profile;
+        const inviteAccess = Boolean(await env.DB.prepare('SELECT 1 FROM site_invite_redemptions WHERE discord_id=?')
+          .bind(row.discord_id).first());
         await recordVisit(env, request, row, profile);
         const renew = [];
         if (Number.isInteger(row.expires_at) && row.expires_at < now + TIMEOUT - RENEW_AFTER) {
           await env.DB.prepare('UPDATE website_sessions SET expires_at=? WHERE session_hash=?').bind(now + TIMEOUT, hash).run();
           renew.push(cookie(SESSION, token, TIMEOUT));
         }
-        return json(request, { user: { id: row.discord_id, name: row.username, role: access.role, avatarUrl }, buyer: access.buyer, marketOwner: access.marketOwner, shoutboxWriter: access.shoutboxWriter }, 200, renew);
+        return json(request, { user: { id: row.discord_id, name: row.username, role: access.role, avatarUrl, inviteAccess }, buyer: access.buyer, marketOwner: access.marketOwner, shoutboxWriter: access.shoutboxWriter }, 200, renew);
       }
       if (url.pathname === '/logout' && request.method === 'POST') {
         if (request.headers.get('Origin') !== SITE) return json(request, { error: 'Forbidden' }, 403);

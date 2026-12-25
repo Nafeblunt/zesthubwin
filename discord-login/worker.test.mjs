@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import worker, { getDiscordAccess, hasBuyerAccess } from './worker.mjs';
 
 const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({ success: true }) }) }) };
@@ -44,6 +46,76 @@ test('an anonymous session is returned as signed out', async () => {
   assert.equal(r.headers.get('access-control-allow-origin'), 'https://zesthub.win');
 });
 
+test('invite redemption requires the website origin and a Discord session', async () => {
+  const url = 'https://login.zesthub.win/entry/invite';
+  const body = JSON.stringify({ code: 'HELLO-123' });
+  assert.equal((await worker.fetch(new Request(url, { method: 'POST', body, headers: { Origin: 'https://evil.example' } }), env)).status, 403);
+  assert.equal((await worker.fetch(new Request(url, { method: 'POST', body, headers: { Origin: 'https://zesthub.win' } }), env)).status, 401);
+  const preflight = await worker.fetch(new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://zesthub.win' } }), env);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://zesthub.win');
+});
+
+test('valid invite is redeemed for the authenticated Discord account', async () => {
+  const id = '123456789012345678';
+  const expectedHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('site-invite:HELLO-123'))),
+    n => n.toString(16).padStart(2, '0')).join('');
+  const redeemed = new Set();
+  const db = { prepare(sql) { return { bind(...args) { return {
+    first: async () => sql.includes('website_sessions') ? { discord_id: id } : sql.includes('site_invite_redemptions') && redeemed.has(args[0]) ? { 1: 1 } : null,
+    run: async () => {
+      if (sql.includes('INSERT OR IGNORE INTO site_invite_redemptions')) {
+        assert.equal(args[0], id);
+        assert.equal(args[2], expectedHash);
+        if (redeemed.has(id)) return { meta: { changes: 0 } };
+        redeemed.add(id);
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 1 } };
+    }
+  }; } }; } };
+  const config = { ...env, DB: db, COMMUNITY_LIMIT: { limit: async () => ({ success: true }) } };
+  const request = code => new Request('https://login.zesthub.win/entry/invite', { method: 'POST', headers: {
+    Origin: 'https://zesthub.win', Cookie: '__Host-zest_session=' + 'a'.repeat(64), 'Content-Type': 'application/json'
+  }, body: JSON.stringify({ code }) });
+  assert.equal((await worker.fetch(request('bad'), config)).status, 400);
+  const response = await worker.fetch(request('hello-123'), config);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.equal(redeemed.has(id), true);
+  assert.equal((await worker.fetch(request('HELLO-123'), config)).status, 200);
+});
+
+test('invite redemption enforces use limits and expiry in SQLite', async () => {
+  const database = new DatabaseSync(':memory:');
+  try {
+    database.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+    database.exec(readFileSync(new URL('./invite-schema.sql', import.meta.url), 'utf8'));
+    const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))),
+      n => n.toString(16).padStart(2, '0')).join('');
+    const codeHash = await digest('site-invite:HELLO-123');
+    database.prepare('INSERT INTO site_invites(code_hash,max_uses,expires_at) VALUES (?,?,?)')
+      .run(codeHash, 1, Math.floor(Date.now() / 1000) + 3600);
+    const tokens = ['a'.repeat(64), 'b'.repeat(64)];
+    for (const [i, token] of tokens.entries()) {
+      database.prepare('INSERT INTO website_sessions(session_hash,discord_id,username,expires_at) VALUES (?,?,?,?)')
+        .run(await digest(token), String(i + 1).repeat(18), `User ${i + 1}`, Math.floor(Date.now() / 1000) + 3600);
+    }
+    const config = { ...env, DB: { prepare(sql) { const statement = database.prepare(sql); return { bind(...args) { return {
+      first: async () => statement.get(...args) || null,
+      run: async () => ({ meta: { changes: statement.run(...args).changes } })
+    }; } }; } }, COMMUNITY_LIMIT: { limit: async () => ({ success: true }) } };
+    const request = (token, code) => new Request('https://login.zesthub.win/entry/invite', { method: 'POST', headers: {
+      Origin: 'https://zesthub.win', Cookie: `__Host-zest_session=${token}`
+    }, body: JSON.stringify({ code }) });
+    assert.equal((await worker.fetch(request(tokens[0], 'HELLO-123'), config)).status, 200);
+    assert.equal((await worker.fetch(request(tokens[1], 'HELLO-123'), config)).status, 400);
+    assert.equal((await worker.fetch(request(tokens[0], 'HELLO-123'), config)).status, 200);
+    database.prepare('UPDATE site_invites SET expires_at=?').run(Math.floor(Date.now() / 1000) - 1);
+    assert.equal((await worker.fetch(request(tokens[1], 'HELLO-123'), config)).status, 400);
+  } finally { database.close(); }
+});
+
 test('signed-in sessions include the Discord profile avatar with default fallback', async () => {
   const original = globalThis.fetch;
   const id = '123456789012345678';
@@ -72,6 +144,7 @@ test('signed-in sessions include the Discord profile avatar with default fallbac
       const session = await response.json();
       assert.equal(session.user.avatarUrl, expected);
       assert.equal(session.user.name, 'Test');
+      assert.equal(session.user.inviteAccess, true);
       assert.equal(session.buyer, false);
     }
   } finally { globalThis.fetch = original; }

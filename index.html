@@ -19,9 +19,17 @@
     <div class="entry-form">
       <div class="entry-panel">
         <h1>Zest Hub</h1>
-      </div>
-      <div class="entry-button-panel">
         <button id="entry-login" type="button">Log in with Discord</button>
+        <div id="entry-profile" class="entry-profile" hidden>
+          <img id="entry-avatar" alt="" width="36" height="36" hidden>
+          <span id="entry-avatar-fallback" aria-hidden="true">●</span>
+          <span id="entry-name"></span>
+        </div>
+        <form id="entry-invite-form">
+          <label for="entry-invite">Invite code</label>
+          <input id="entry-invite" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required disabled>
+          <button id="entry-submit" type="submit" disabled>Enter site</button>
+        </form>
       </div>
       <p id="entry-status" role="status"></p>
     </div>

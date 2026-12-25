@@ -16,20 +16,15 @@
 <body>
   <main class="entry" id="entry">
     <div class="Stars"></div>
-    <form id="entry-form" class="entry-form">
+    <div class="entry-form">
       <div class="entry-panel">
         <h1>Zest Hub</h1>
-        <label class="visually-hidden" for="Username">Username</label>
-        <input type="text" id="Username" name="username" placeholder="Username" autocomplete="username" required>
-        <label class="visually-hidden" for="Password">Password</label>
-        <input type="password" id="Password" name="password" placeholder="Password" autocomplete="current-password" required>
-        <label class="visually-hidden" for="Invite">Invite Code</label>
-        <input type="text" id="Invite" name="invite" placeholder="Invite Code" autocomplete="off" required>
       </div>
       <div class="entry-button-panel">
-        <button type="submit">Log in</button>
+        <button id="entry-login" type="button">Log in with Discord</button>
       </div>
-    </form>
+      <p id="entry-status" role="status"></p>
+    </div>
   </main>
   <div id="site-content" hidden>
   <div id="site-header" data-page="Home"></div>

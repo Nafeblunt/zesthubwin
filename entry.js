@@ -1,21 +1,24 @@
 (() => {
-  const form = document.getElementById("entry-form");
   const entry = document.getElementById("entry");
   const siteContent = document.getElementById("site-content");
+  const loginButton = document.getElementById("entry-login");
+  const status = document.getElementById("entry-status");
 
-  function showSite() {
-    form.reset();
-    entry.hidden = true;
-    siteContent.hidden = false;
+  const loginResult = new URLSearchParams(window.location.search).get("login");
+  if (loginResult === "failed" || loginResult === "banned") {
+    status.textContent = loginResult === "banned"
+      ? "This Discord account is banned from Zest Hub"
+      : "Discord login was cancelled or failed. Please try again.";
   }
 
-  try {
-    if (sessionStorage.getItem("zest:entry-complete") === "1") showSite();
-  } catch {}
+  loginButton.addEventListener("click", () => {
+    window.location.assign("https://login.zesthub.win/start");
+  });
 
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    try { sessionStorage.setItem("zest:entry-complete", "1"); } catch {}
-    showSite();
+  window.addEventListener("zest:session", event => {
+    const signedIn = Boolean(event.detail.user);
+    entry.hidden = signedIn;
+    siteContent.hidden = !signedIn;
+    if (signedIn) status.textContent = "";
   });
 })();

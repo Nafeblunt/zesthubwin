@@ -80,22 +80,6 @@ button, input, textarea, select {
   text-align: left;
 }
 
-.entry-form input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 11px 12px;
-  color: #fff;
-  background: #111113;
-  border: 1px solid #343438;
-  border-radius: 2px;
-  font-size: 14px;
-}
-
-.entry-form input:focus-visible {
-  outline: 2px solid #a58aff;
-  outline-offset: 2px;
-}
-
 .entry-form button {
   width: 100%;
   border-radius: 2px;
@@ -103,6 +87,17 @@ button, input, textarea, select {
   color: #c3adff;
   font-size: 14px;
   letter-spacing: .04em;
+}
+
+#entry-status {
+  margin: 0;
+  color: #c3adff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#entry-status:empty {
+  display: none;
 }
 
 .entry-form button:hover {

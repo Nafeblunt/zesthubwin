@@ -7,29 +7,22 @@ const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const script = readFileSync(new URL("./entry.js", import.meta.url), "utf8");
 const shell = readFileSync(new URL("./shell.js", import.meta.url), "utf8");
 
-function loadEntry(saved = false) {
+function loadEntry(query = "") {
   const listeners = new Map();
-  const form = {
-    resetCalled: false,
-    reset() { this.resetCalled = true; },
-    addEventListener(type, callback) { listeners.set(type, callback); },
-  };
+  const loginButton = { addEventListener(type, callback) { listeners.set(type, callback); } };
   const entry = { hidden: false };
   const siteContent = { hidden: true };
-  const stars = [];
-  const starsContainer = { appendChild(star) { stars.push(star); } };
-  const values = new Map(saved ? [["zest:entry-complete", "1"]] : []);
+  const status = { textContent: "" };
+  const redirects = [];
+  const window = {
+    location: { search: query, assign(url) { redirects.push(url); } },
+    addEventListener(type, callback) { listeners.set(type, callback); },
+  };
   const document = {
-    getElementById(id) { return ({ "entry-form": form, entry, "site-content": siteContent })[id]; },
-    querySelector(selector) { return selector === ".Stars" ? starsContainer : null; },
-    createElement() { return { style: { setProperty(name, value) { this[name] = value; } } }; },
+    getElementById(id) { return ({ "entry-login": loginButton, "entry-status": status, entry, "site-content": siteContent })[id]; },
   };
-  const sessionStorage = {
-    getItem(key) { return values.get(key); },
-    setItem(key, value) { values.set(key, value); },
-  };
-  runInNewContext(script, { document, sessionStorage });
-  return { listeners, form, entry, siteContent, values, stars };
+  runInNewContext(script, { document, window, URLSearchParams });
+  return { listeners, entry, siteContent, status, redirects };
 }
 
 test("creates moving stars for the entry screen and main site", () => {
@@ -54,29 +47,33 @@ test("creates moving stars for the entry screen and main site", () => {
 
 test("entry screen is the only visible initial page content", () => {
   assert.equal((html.match(/<body>/g) || []).length, 1);
-  assert.match(html, /<form id="entry-form"/);
+  assert.match(html, /<div class="entry-form">/);
   assert.match(html, /<div class="entry-panel">\s*<h1>Zest Hub<\/h1>/);
-  assert.match(html, /<div class="entry-button-panel">\s*<button type="submit">Log in<\/button>/);
+  assert.match(html, /<div class="entry-button-panel">\s*<button id="entry-login" type="button">Log in with Discord<\/button>/);
   assert.match(html, /<div id="site-content" hidden>/);
-  assert.match(html, /<input type="password" id="Password"/);
-  for (const id of ["Username", "Password", "Invite"]) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*required`));
-  }
+  assert.doesNotMatch(html, /id="(?:Username|Password|Invite)"/);
 });
 
-test("submitting the entry form reveals the site for this tab", () => {
+test("Discord button starts the existing login flow", () => {
   const page = loadEntry();
-  let prevented = false;
-  page.listeners.get("submit")({ preventDefault() { prevented = true; } });
-  assert.equal(prevented, true);
-  assert.equal(page.entry.hidden, true);
-  assert.equal(page.siteContent.hidden, false);
-  assert.equal(page.form.resetCalled, true);
-  assert.equal(page.values.get("zest:entry-complete"), "1");
+  page.listeners.get("click")();
+  assert.deepEqual(page.redirects, ["https://login.zesthub.win/start"]);
+  assert.equal(page.entry.hidden, false);
+  assert.equal(page.siteContent.hidden, true);
 });
 
-test("returning in the same tab skips the entry screen", () => {
-  const page = loadEntry(true);
+test("verified Discord session reveals the site and logout restores entry", () => {
+  const page = loadEntry();
+  page.listeners.get("zest:session")({ detail: { user: { id: "123" } } });
   assert.equal(page.entry.hidden, true);
   assert.equal(page.siteContent.hidden, false);
+  page.listeners.get("zest:session")({ detail: { user: null } });
+  assert.equal(page.entry.hidden, false);
+  assert.equal(page.siteContent.hidden, true);
+});
+
+test("failed Discord login stays on the entry screen with a message", () => {
+  const page = loadEntry("?login=failed");
+  assert.match(page.status.textContent, /cancelled or failed/);
+  assert.equal(page.entry.hidden, false);
 });

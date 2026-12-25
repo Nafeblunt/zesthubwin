@@ -1,4 +1,25 @@
 (() => {
+  function createStars(container) {
+    for (let i = 0; i < 100; i++) {
+      const star = document.createElement('div');
+      star.className = 'star';
+      star.style.left = `${Math.random() * 100}%`;
+      star.style.top = `${Math.random() * 100}%`;
+      star.style.animationDuration = `${Math.random() * 6 + 7}s`;
+      star.style.animationDelay = `${Math.random() * -13}s`;
+      star.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
+      container.appendChild(star);
+    }
+  }
+
+  const entryStars = document.querySelector('.entry .Stars');
+  if (entryStars) createStars(entryStars);
+  const siteStars = document.createElement('div');
+  siteStars.className = 'Stars site-stars';
+  const siteContent = document.getElementById('site-content');
+  (siteContent || document.body).prepend(siteStars);
+  createStars(siteStars);
+
   // Only the first page in this tab gets the entrance fade.
   try {
     if (!sessionStorage.getItem('zest:entered')) {

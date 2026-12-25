@@ -124,6 +124,22 @@ button, input, textarea, select {
   pointer-events: none;
 }
 
+.site-stars {
+  position: fixed;
+  z-index: 0;
+  overflow: hidden;
+}
+
+body > #site-header,
+body > main,
+body > section,
+#site-content > #site-header,
+#site-content > main,
+#site-content > section {
+  position: relative;
+  z-index: 1;
+}
+
 .star {
   position: absolute;
   width: 2px;

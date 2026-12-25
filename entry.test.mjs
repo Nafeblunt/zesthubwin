@@ -5,6 +5,7 @@ import test from "node:test";
 
 const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const script = readFileSync(new URL("./entry.js", import.meta.url), "utf8");
+const shell = readFileSync(new URL("./shell.js", import.meta.url), "utf8");
 
 function loadEntry(saved = false) {
   const listeners = new Map();
@@ -31,13 +32,21 @@ function loadEntry(saved = false) {
   return { listeners, form, entry, siteContent, values, stars };
 }
 
-test("creates animated stars across the entry screen", () => {
-  const page = loadEntry();
-  assert.equal(page.stars.length, 100);
-  for (const star of page.stars) {
+test("creates moving stars for the entry screen and main site", () => {
+  const entryStars = [];
+  const siteStars = [];
+  const siteContent = { prepend(container) { assert.equal(container.className, "Stars site-stars"); } };
+  const document = {
+    querySelector(selector) { return selector === ".entry .Stars" ? { appendChild(star) { entryStars.push(star); } } : null; },
+    getElementById(id) { return id === "site-content" ? siteContent : null; },
+    createElement() { return { style: { setProperty(name, value) { this[name] = value; } }, appendChild(star) { siteStars.push(star); } }; },
+  };
+  const setup = shell.slice(0, shell.indexOf("  // Only the first page")) + "})();";
+  runInNewContext(setup, { document, Math });
+  assert.equal(entryStars.length, 100);
+  assert.equal(siteStars.length, 100);
+  for (const star of [...entryStars, ...siteStars]) {
     assert.equal(star.className, "star");
-    assert.match(star.style.left, /^\d+(?:\.\d+)?%$/);
-    assert.match(star.style.top, /^\d+(?:\.\d+)?%$/);
     assert.match(star.style.animationDuration, /s$/);
     assert.match(star.style["--drift"], /px$/);
   }

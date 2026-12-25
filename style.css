@@ -35,6 +35,45 @@ button, input, textarea, select {
   border: 0;
 }
 
+.entry:not([hidden]) {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 24px;
+}
+
+.entry-form {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 360px);
+}
+
+.entry-form h1 {
+  margin: 0 0 8px;
+}
+
+.entry-form input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 13px 15px;
+  color: #fff;
+  background: #1c1c1e;
+  border: 1px solid #444;
+  border-radius: 8px;
+  font-size: 16px;
+}
+
+.entry-form input:focus-visible {
+  outline: 2px solid #a58aff;
+  outline-offset: 2px;
+}
+
+.entry-form button {
+  background: #a58aff;
+  color: #15101f;
+}
+
 .site-enter > #site-header,
 .site-enter > main,
 .site-enter > .chat {
@@ -88,11 +127,12 @@ div.bar {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
+  border-radius: 12px;
   background: rgb(25, 25, 25);
   border: 1px solid rgb(30, 30, 30);
   box-sizing: border-box;
   margin-inline: auto;
-  padding: 8px 16px;
+  padding: 8px 12px;
 }
 
 .bar-links {

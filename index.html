@@ -6,6 +6,7 @@
   <title>Zest Hub</title>
   <link rel="icon" href="/ZestIco.png" type="image/png">
   <link rel="stylesheet" href="style.css">
+  <script src="entry.js" defer></script>
   <script src="shell.js" defer></script>
   <script src="time-ago.js" defer></script>
   <script src="chat.js" defer></script>
@@ -13,9 +14,20 @@
   <script src="script.js" defer></script>
 </head>
 <body>
-
+  <main class="entry" id="entry">
+    <form id="entry-form" class="entry-form">
+      <h1>Zest Hub</h1>
+      <label class="visually-hidden" for="Username">Username</label>
+      <input type="text" id="Username" name="username" placeholder="Username" autocomplete="username" required>
+      <label class="visually-hidden" for="Password">Password</label>
+      <input type="password" id="Password" name="password" placeholder="Password" autocomplete="current-password" required>
+      <label class="visually-hidden" for="Invite">Invite Code</label>
+      <input type="text" id="Invite" name="invite" placeholder="Invite Code" autocomplete="off" required>
+      <button type="submit">Log in</button>
+    </form>
+  </main>
+  <div id="site-content" hidden>
   <div id="site-header" data-page="Home"></div>
-
   <main class="hero" id="hero">
     <h1>Zest Hub</h1>
     <button id="download-btn" type="button" hidden>Download</button>
@@ -54,6 +66,7 @@
       </div>
     </div>
   </dialog>
+  </div>
 </body>
 </html>
 

@@ -229,6 +229,21 @@ body > section,
   100% { opacity: 0; transform: translate3d(var(--drift), -25vh, 0); }
 }
 
+.snowflake {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  background: url('/snowflake.png') center / contain no-repeat;
+  animation: snow-fall linear infinite;
+}
+
+@keyframes snow-fall {
+  0% { opacity: 0; transform: translate3d(0, -25vh, 0) rotate(0deg); }
+  20% { opacity: .75; }
+  80% { opacity: .75; }
+  100% { opacity: 0; transform: translate3d(var(--drift), 75vh, 0) rotate(90deg); }
+}
+
 /* 3. Buttons
    ========================================================================== */
 

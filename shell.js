@@ -1,24 +1,39 @@
 (() => {
-  function createStars(container) {
-    for (let i = 0; i < 100; i++) {
-      const star = document.createElement('div');
-      star.className = 'star';
-      star.style.left = `${Math.random() * 100}%`;
-      star.style.top = `${Math.random() * 100}%`;
-      star.style.animationDuration = `${Math.random() * 13 + 12}s`;
-      star.style.animationDelay = `${Math.random() * -13}s`;
-      star.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
-      container.appendChild(star);
+  function isChristmasWeek() {
+    const today = new Date();
+    return (today.getMonth() === 11 && today.getDate() >= 25) ||
+      (today.getMonth() === 0 && today.getDate() <= 1);
+  }
+
+  function createParticles(container, snowing) {
+    container.replaceChildren();
+    for (let i = 0; i < (snowing ? 45 : 100); i++) {
+      const particle = document.createElement('div');
+      particle.className = snowing ? 'snowflake' : 'star';
+      particle.style.left = `${Math.random() * 100}%`;
+      particle.style.top = `${Math.random() * 100}%`;
+      particle.style.animationDuration = `${Math.random() * 13 + 12}s`;
+      particle.style.animationDelay = `${Math.random() * -25}s`;
+      particle.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
+      container.appendChild(particle);
     }
   }
 
   const entryStars = document.querySelector('.entry .Stars');
-  if (entryStars) createStars(entryStars);
   const siteStars = document.createElement('div');
   siteStars.className = 'Stars site-stars';
   const siteContent = document.getElementById('site-content');
   (siteContent || document.body).prepend(siteStars);
-  createStars(siteStars);
+  let snowing;
+  function updateParticles() {
+    const next = isChristmasWeek();
+    if (next === snowing) return;
+    snowing = next;
+    if (entryStars) createParticles(entryStars, snowing);
+    createParticles(siteStars, snowing);
+  }
+  updateParticles();
+  setInterval(updateParticles, 60_000);
 
   // Only the first page in this tab gets the entrance fade.
   try {

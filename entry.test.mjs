@@ -47,12 +47,12 @@ test("creates moving stars for the entry screen and main site", () => {
   const siteStars = [];
   const siteContent = { prepend(container) { assert.equal(container.className, "Stars site-stars"); } };
   const document = {
-    querySelector(selector) { return selector === ".entry .Stars" ? { appendChild(star) { entryStars.push(star); } } : null; },
+    querySelector(selector) { return selector === ".entry .Stars" ? { replaceChildren() { entryStars.length = 0; }, appendChild(star) { entryStars.push(star); } } : null; },
     getElementById(id) { return id === "site-content" ? siteContent : null; },
-    createElement() { return { style: { setProperty(name, value) { this[name] = value; } }, appendChild(star) { siteStars.push(star); } }; },
+    createElement() { return { style: { setProperty(name, value) { this[name] = value; } }, replaceChildren() { siteStars.length = 0; }, appendChild(star) { siteStars.push(star); } }; },
   };
   const setup = shell.slice(0, shell.indexOf("  // Only the first page")) + "})();";
-  runInNewContext(setup, { document, Math });
+  runInNewContext(setup, { document, Math, Date: class extends Date { constructor() { super(2026, 11, 24); } }, setInterval() {} });
   assert.equal(entryStars.length, 100);
   assert.equal(siteStars.length, 100);
   for (const star of [...entryStars, ...siteStars]) {
@@ -60,6 +60,33 @@ test("creates moving stars for the entry screen and main site", () => {
     assert.match(star.style.animationDuration, /s$/);
     assert.match(star.style["--drift"], /px$/);
   }
+});
+
+test("uses snow.jpg from Christmas through New Year, then restores stars", () => {
+  const particles = [];
+  let today = new Date(2026, 11, 25);
+  let refresh;
+  const container = { replaceChildren() { particles.length = 0; }, appendChild(particle) { particles.push(particle); } };
+  const document = {
+    body: { prepend() {} },
+    querySelector() { return null; },
+    getElementById() { return null; },
+    createElement() { return { style: { setProperty() {} }, replaceChildren: container.replaceChildren,
+      appendChild: container.appendChild }; },
+  };
+  const setup = shell.slice(0, shell.indexOf("  // Only the first page")) + "})();";
+  runInNewContext(setup, { document, Math, Date: class extends Date { constructor() { super(today); } },
+    setInterval(callback) { refresh = callback; } });
+  assert.equal(particles.length, 45);
+  assert.ok(particles.every(particle => particle.className === "snowflake"));
+  assert.match(css, /\.snowflake[\s\S]*snowflake\.png/);
+  today = new Date(2027, 0, 1);
+  refresh();
+  assert.equal(particles.length, 45);
+  today = new Date(2027, 0, 2);
+  refresh();
+  assert.equal(particles.length, 100);
+  assert.ok(particles.every(particle => particle.className === "star"));
 });
 
 test("community pages return to Home until the Discord account has an invite", () => {
@@ -72,7 +99,7 @@ test("community pages return to Home until the Discord account has an invite", (
       body,
       querySelector() { return null; },
       getElementById() { return null; },
-      createElement() { return { style: { setProperty() {} }, appendChild() {} }; },
+      createElement() { return { style: { setProperty() {} }, replaceChildren() {}, appendChild() {} }; },
     };
     const window = { addEventListener(type, callback) { if (type === "zest:session") onSession = callback; },
       location: { replace(path) { redirects.push(path); } } };
@@ -83,7 +110,7 @@ test("community pages return to Home until the Discord account has an invite", (
       removeItem(key) { storage.delete(key); },
     };
     const setup = shell.slice(0, shell.indexOf("  const host =")) + "})();";
-    runInNewContext(setup, { document, window, sessionStorage, Math });
+    runInNewContext(setup, { document, window, sessionStorage, Math, setInterval() {} });
     return { classes, redirects, onSession, storage };
   }
   const blocked = page();

@@ -63,6 +63,27 @@ test('admin dashboard includes a working invite generation view', () => {
   new vm.Script(dashboard.match(/<script>([\s\S]*?)<\/script>/)[1]);
 });
 
+test('admin snowflakes replace stars only during Christmas week', () => {
+  const script = dashboard.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const setup = script.slice(0, script.indexOf('let licenses='));
+  const particles = [];
+  let today = new Date(2026, 11, 25);
+  let refresh;
+  const container = { replaceChildren() { particles.length = 0; }, append(particle) { particles.push(particle); } };
+  vm.runInNewContext(setup, { document: { querySelector() { return container; },
+    createElement() { return { style: { setProperty() {} } }; } }, Math,
+    Date: class extends Date { constructor() { super(today); } }, setInterval(callback) { refresh = callback; } });
+  assert.equal(particles.length, 40);
+  assert.ok(particles.every(particle => particle.className === 'snowflake'));
+  today = new Date(2027, 0, 1);
+  refresh();
+  assert.equal(particles.length, 40);
+  today = new Date(2027, 0, 2);
+  refresh();
+  assert.equal(particles.length, 48);
+  assert.ok(particles.every(particle => particle.className === ''));
+});
+
 test('authenticated invite endpoint creates codes and rejects other origins', async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...await exportJWK(publicKey), kid: 'invite-test', alg: 'RS256', use: 'sig' };

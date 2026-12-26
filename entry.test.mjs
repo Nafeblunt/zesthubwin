@@ -83,6 +83,7 @@ test("uses snow.jpg from Christmas through New Year, then restores stars", () =>
   assert.equal(christmasWeek, true);
   assert.ok(particles.every(particle => particle.className === "snowflake"));
   assert.match(css, /\.snowflake[\s\S]*snowflake\.png/);
+  assert.match(css, /body\.christmas-week \{\s*background: linear-gradient\(/);
   assert.match(css, /\.christmas-week \.entry-panel \{\s*box-shadow: 0 4px 20px rgba\(255, 255, 255, 0\.404\), 0 0 12px rgba\(255, 255, 255, 0\.363\)/);
   today = new Date(2027, 0, 1);
   refresh();
@@ -99,7 +100,8 @@ test("community pages return to Home until the Discord account has an invite", (
     const classes = new Set();
     const redirects = [];
     let onSession;
-    const body = { classList: { add(value) { classes.add(value); }, remove(value) { classes.delete(value); } }, prepend() {} };
+    const body = { classList: { add(value) { classes.add(value); }, remove(value) { classes.delete(value); },
+      toggle(value, enabled) { if (enabled) classes.add(value); else classes.delete(value); } }, prepend() {} };
     const document = {
       body,
       querySelector() { return null; },

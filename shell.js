@@ -29,7 +29,7 @@
     const next = isChristmasWeek();
     if (next === snowing) return;
     snowing = next;
-    if (entryStars) document.body.classList.toggle('christmas-week', snowing);
+    document.body.classList.toggle('christmas-week', snowing);
     if (entryStars) createParticles(entryStars, snowing);
     createParticles(siteStars, snowing);
   }

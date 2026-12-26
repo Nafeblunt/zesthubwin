@@ -25,6 +25,11 @@ body {
   margin: 0;
 }
 
+body.christmas-week {
+  background: linear-gradient(180deg, #303034 0%, #202022 48%, #151515 100%);
+  background-attachment: fixed;
+}
+
 button, input, textarea, select {
   font-family: inherit;
 }

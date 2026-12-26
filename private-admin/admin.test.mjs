@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import worker, { createInviteCodes, randomLoaderName } from './admin.mjs';
 import dashboard from './dashboard.mjs';
 
@@ -60,4 +61,33 @@ test('admin dashboard includes a working invite generation view', () => {
   assert.match(dashboard, /id="invite-create"/);
   assert.match(dashboard, /fetch\('\/api\/invites'/);
   new vm.Script(dashboard.match(/<script>([\s\S]*?)<\/script>/)[1]);
+});
+
+test('authenticated invite endpoint creates codes and rejects other origins', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const jwk = { ...await exportJWK(publicKey), kid: 'invite-test', alg: 'RS256', use: 'sig' };
+  const issuer = 'https://test.cloudflareaccess.com';
+  const token = await new SignJWT({ email: 'owner@example.com' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'invite-test' }).setIssuer(issuer).setAudience('test-audience')
+    .setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  const env = { DLL_BUCKET: {}, ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: 'test-audience', OWNER_EMAIL: 'owner@example.com',
+    LICENSE_DB: { prepare(sql) { return { bind(...args) { return () => writes.push({ sql, args }); } }; },
+      async batch(statements) { for (const statement of statements) statement(); } } };
+  const request = origin => new Request('https://admin.example/api/invites', { method: 'POST', headers: {
+    Origin: origin, 'Cf-Access-Jwt-Assertion': token, 'Content-Type': 'application/json'
+  }, body: JSON.stringify({ count: 2, maxUses: 3 }) });
+  try {
+    globalThis.fetch = async () => Response.json({ keys: [jwk] });
+    const denied = await worker.fetch(request('https://other.example'), env);
+    assert.equal(denied.status, 403);
+    assert.equal(writes.length, 0);
+    const response = await worker.fetch(request('https://admin.example'), env);
+    assert.equal(response.status, 201);
+    const { keys } = await response.json();
+    assert.equal(keys.length, 2);
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].args[1], 3);
+  } finally { globalThis.fetch = originalFetch; }
 });

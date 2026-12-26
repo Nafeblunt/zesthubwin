@@ -6,11 +6,12 @@ import test from "node:test";
 const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const script = readFileSync(new URL("./entry.js", import.meta.url), "utf8");
 const shell = readFileSync(new URL("./shell.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("./style.css", import.meta.url), "utf8");
 
-function loadEntry(query = "", fetchImpl = async () => Response.json({ ok: true })) {
+function loadEntry(query = "", fetchImpl = async () => Response.json({ ok: true }), accessHint = false) {
   const listeners = new Map();
   const loginButton = { addEventListener(type, callback) { listeners.set(type, callback); } };
-  const entry = { hidden: false };
+  const entry = { hidden: true };
   const siteContent = { hidden: true };
   const status = { textContent: "" };
   const profile = { hidden: true };
@@ -21,6 +22,12 @@ function loadEntry(query = "", fetchImpl = async () => Response.json({ ok: true 
   const inviteInput = { disabled: true, value: "" };
   const inviteSubmit = { disabled: true };
   const redirects = [];
+  const storage = new Map(accessHint ? [["zest:invite-access", "1"]] : []);
+  const sessionStorage = {
+    getItem(key) { return storage.get(key) || null; },
+    setItem(key, value) { storage.set(key, value); },
+    removeItem(key) { storage.delete(key); },
+  };
   const window = {
     location: { search: query, assign(url) { redirects.push(url); } },
     addEventListener(type, callback) { listeners.set(type, callback); },
@@ -31,8 +38,8 @@ function loadEntry(query = "", fetchImpl = async () => Response.json({ ok: true 
       "entry-invite-form": inviteForm, "entry-invite": inviteInput, "entry-submit": inviteSubmit,
       entry, "site-content": siteContent })[id]; },
   };
-  runInNewContext(script, { document, window, URLSearchParams, fetch: fetchImpl });
-  return { listeners, entry, siteContent, status, redirects, loginButton, profile, avatar, avatarFallback, name, inviteForm, inviteInput, inviteSubmit };
+  runInNewContext(script, { document, window, URLSearchParams, fetch: fetchImpl, sessionStorage });
+  return { listeners, entry, siteContent, status, redirects, storage, loginButton, profile, avatar, avatarFallback, name, inviteForm, inviteInput, inviteSubmit };
 }
 
 test("creates moving stars for the entry screen and main site", () => {
@@ -56,7 +63,7 @@ test("creates moving stars for the entry screen and main site", () => {
 });
 
 test("community pages return to Home until the Discord account has an invite", () => {
-  function page() {
+  function page(accessHint = false) {
     const classes = new Set();
     const redirects = [];
     let onSession;
@@ -69,9 +76,15 @@ test("community pages return to Home until the Discord account has an invite", (
     };
     const window = { addEventListener(type, callback) { if (type === "zest:session") onSession = callback; },
       location: { replace(path) { redirects.push(path); } } };
+    const storage = new Map(accessHint ? [["zest:invite-access", "1"]] : []);
+    const sessionStorage = {
+      getItem(key) { return key === "zest:entered" ? "1" : storage.get(key) || null; },
+      setItem(key, value) { storage.set(key, value); },
+      removeItem(key) { storage.delete(key); },
+    };
     const setup = shell.slice(0, shell.indexOf("  const host =")) + "})();";
-    runInNewContext(setup, { document, window, sessionStorage: { getItem() { return "1"; } }, Math });
-    return { classes, redirects, onSession };
+    runInNewContext(setup, { document, window, sessionStorage, Math });
+    return { classes, redirects, onSession, storage };
   }
   const blocked = page();
   assert.equal(blocked.classes.has("site-checking"), true);
@@ -81,10 +94,31 @@ test("community pages return to Home until the Discord account has an invite", (
   allowed.onSession({ detail: { user: { inviteAccess: true } } });
   assert.equal(allowed.classes.has("site-checking"), false);
   assert.deepEqual(allowed.redirects, []);
+  assert.equal(allowed.storage.get("zest:invite-access"), "1");
+  const hinted = page(true);
+  assert.equal(hinted.classes.has("site-checking"), false);
+  hinted.onSession({ detail: { user: { inviteAccess: false } } });
+  assert.deepEqual(hinted.redirects, ["/"]);
+  assert.equal(hinted.storage.has("zest:invite-access"), false);
 });
 
-test("entry screen is the only visible initial page content", () => {
+test("Home restores the site immediately from a verified access hint, then rechecks it", () => {
+  const page = loadEntry("", async () => Response.json({ ok: true }), true);
+  assert.equal(page.entry.hidden, true);
+  assert.equal(page.siteContent.hidden, false);
+  page.listeners.get("zest:session")({ detail: { user: null } });
+  assert.equal(page.entry.hidden, false);
+  assert.equal(page.siteContent.hidden, true);
+  assert.equal(page.storage.has("zest:invite-access"), false);
+});
+
+test("same-site page navigation opts into a cross-document transition", () => {
+  assert.match(css, /@view-transition\s*\{\s*navigation:\s*auto;/);
+});
+
+test("Home chooses its first visible view after checking the access hint", () => {
   assert.equal((html.match(/<body>/g) || []).length, 1);
+  assert.match(html, /<main class="entry" id="entry" hidden>/);
   assert.match(html, /<div class="entry-form">/);
   assert.match(html, /<div class="entry-panel">\s*<h1>Zest Hub<\/h1>/);
   assert.match(html, /<button id="entry-login" type="button">Log in with Discord<\/button>/);
@@ -92,6 +126,9 @@ test("entry screen is the only visible initial page content", () => {
   assert.match(html, /<form id="entry-invite-form">/);
   assert.match(html, /<div id="site-content" hidden>/);
   assert.doesNotMatch(html, /id="(?:Username|Password)"/);
+  const firstVisit = loadEntry();
+  assert.equal(firstVisit.entry.hidden, false);
+  assert.equal(firstVisit.siteContent.hidden, true);
 });
 
 test("Discord button starts the existing login flow", () => {
@@ -126,12 +163,14 @@ test("accepted invite opens the site and access persists through the session res
   assert.deepEqual(JSON.parse(calls[0].options.body), { code: "HELLO-123" });
   assert.equal(page.entry.hidden, true);
   assert.equal(page.siteContent.hidden, false);
+  assert.equal(page.storage.get("zest:invite-access"), "1");
   page.listeners.get("zest:session")({ detail: { user: { id: "123", inviteAccess: true } } });
   assert.equal(page.entry.hidden, true);
   page.listeners.get("zest:session")({ detail: { user: null } });
   assert.equal(page.entry.hidden, false);
   assert.equal(page.siteContent.hidden, true);
   assert.equal(page.inviteInput.disabled, true);
+  assert.equal(page.storage.has("zest:invite-access"), false);
 });
 
 test("rejected invite leaves the site locked", async () => {

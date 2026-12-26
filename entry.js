@@ -14,6 +14,11 @@
   let busy = false;
   let sessionVersion = 0;
 
+  let previewAccess = false;
+  try { previewAccess = sessionStorage.getItem("zest:invite-access") === "1"; } catch {}
+  entry.hidden = previewAccess;
+  siteContent.hidden = !previewAccess;
+
   const loginResult = new URLSearchParams(window.location.search).get("login");
   if (loginResult === "failed" || loginResult === "banned") {
     status.textContent = loginResult === "banned"
@@ -35,6 +40,10 @@
     const user = event.detail.user;
     signedIn = Boolean(user);
     const canEnter = signedIn && Boolean(user?.inviteAccess);
+    try {
+      if (canEnter) sessionStorage.setItem("zest:invite-access", "1");
+      else sessionStorage.removeItem("zest:invite-access");
+    } catch {}
     entry.hidden = canEnter;
     siteContent.hidden = !canEnter;
     loginButton.hidden = signedIn;
@@ -67,6 +76,7 @@
       const result = await response.json();
       if (requestVersion !== sessionVersion) return;
       if (!response.ok) throw new Error(result.error || "Could not check the invite code");
+      try { sessionStorage.setItem("zest:invite-access", "1"); } catch {}
       inviteForm.reset();
       status.textContent = "";
       entry.hidden = true;

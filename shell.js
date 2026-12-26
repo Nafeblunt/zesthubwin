@@ -30,10 +30,17 @@
     // Keep navigation immediate when browser storage is unavailable.
   }
   if (!siteContent) {
-    document.body.classList.add('site-checking');
+    try {
+      if (sessionStorage.getItem('zest:invite-access') !== '1') document.body.classList.add('site-checking');
+    } catch { document.body.classList.add('site-checking'); }
     window.addEventListener('zest:session', event => {
-      if (event.detail.user?.inviteAccess) document.body.classList.remove('site-checking');
-      else window.location.replace('/');
+      if (event.detail.user?.inviteAccess) {
+        try { sessionStorage.setItem('zest:invite-access', '1'); } catch {}
+        document.body.classList.remove('site-checking');
+      } else {
+        try { sessionStorage.removeItem('zest:invite-access'); } catch {}
+        window.location.replace('/');
+      }
     });
   }
   const host = document.getElementById('site-header');

@@ -47,6 +47,7 @@ test("creates moving stars for the entry screen and main site", () => {
   const siteStars = [];
   const siteContent = { prepend(container) { assert.equal(container.className, "Stars site-stars"); } };
   const document = {
+    body: { classList: { toggle() {} } },
     querySelector(selector) { return selector === ".entry .Stars" ? { replaceChildren() { entryStars.length = 0; }, appendChild(star) { entryStars.push(star); } } : null; },
     getElementById(id) { return id === "site-content" ? siteContent : null; },
     createElement() { return { style: { setProperty(name, value) { this[name] = value; } }, replaceChildren() { siteStars.length = 0; }, appendChild(star) { siteStars.push(star); } }; },
@@ -64,12 +65,13 @@ test("creates moving stars for the entry screen and main site", () => {
 
 test("uses snow.jpg from Christmas through New Year, then restores stars", () => {
   const particles = [];
+  let christmasWeek = false;
   let today = new Date(2026, 11, 25);
   let refresh;
   const container = { replaceChildren() { particles.length = 0; }, appendChild(particle) { particles.push(particle); } };
   const document = {
-    body: { prepend() {} },
-    querySelector() { return null; },
+    body: { prepend() {}, classList: { toggle(name, enabled) { assert.equal(name, "christmas-week"); christmasWeek = enabled; } } },
+    querySelector() { return { replaceChildren() {}, appendChild() {} }; },
     getElementById() { return null; },
     createElement() { return { style: { setProperty() {} }, replaceChildren: container.replaceChildren,
       appendChild: container.appendChild }; },
@@ -78,14 +80,17 @@ test("uses snow.jpg from Christmas through New Year, then restores stars", () =>
   runInNewContext(setup, { document, Math, Date: class extends Date { constructor() { super(today); } },
     setInterval(callback) { refresh = callback; } });
   assert.equal(particles.length, 45);
+  assert.equal(christmasWeek, true);
   assert.ok(particles.every(particle => particle.className === "snowflake"));
   assert.match(css, /\.snowflake[\s\S]*snowflake\.png/);
+  assert.match(css, /\.christmas-week \.entry-panel \{\s*box-shadow: 0 4px 20px rgba\(255, 255, 255, 0\.404\), 0 0 12px rgba\(255, 255, 255, 0\.363\)/);
   today = new Date(2027, 0, 1);
   refresh();
   assert.equal(particles.length, 45);
   today = new Date(2027, 0, 2);
   refresh();
   assert.equal(particles.length, 100);
+  assert.equal(christmasWeek, false);
   assert.ok(particles.every(particle => particle.className === "star"));
 });
 

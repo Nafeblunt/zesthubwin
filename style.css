@@ -72,6 +72,10 @@ button, input, textarea, select {
   box-shadow: 0 0 12px #a58aff4f;
 }
 
+.christmas-week .entry-panel {
+  box-shadow: 0 4px 20px rgba(255, 255, 255, 0.404), 0 0 12px rgba(255, 255, 255, 0.363);
+}
+
 .entry-form h1 {
   margin: 0;
   font-size: 20px;
@@ -294,7 +298,7 @@ div.bar {
   border-radius: 0 0 12px 12px;
   background: rgb(25, 25, 25);
   border: 1px solid rgb(30, 30, 30);
-  box-shadow: 0 4px 20px rgba(255, 255, 255, .16), 0 0 12px rgba(255, 255, 255, .1);
+  box-shadow: 0 4px 20px rgba(255, 255, 255, 0.404), 0 0 12px rgba(255, 255, 255, 0.363);
   box-sizing: border-box;
   margin-inline: auto;
   padding: 8px 12px;

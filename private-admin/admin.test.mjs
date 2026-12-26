@@ -73,11 +73,17 @@ test('admin snowflakes replace stars only during Christmas week', () => {
   const container = { replaceChildren() { particles.length = 0; }, append(particle) { particles.push(particle); } };
   vm.runInNewContext(setup, { document: { body: { classList: { toggle(name, enabled) {
     assert.equal(name, 'christmas-week'); christmasWeek = enabled; } } }, querySelector() { return container; },
-    createElement() { return { style: { setProperty() {} } }; } }, Math,
+    createElement() { return { style: { setProperty(name, value) { this[name] = value; } },
+      addEventListener(type, callback) { if (type === 'animationiteration') this.onIteration = callback; } }; } }, Math,
     Date: class extends Date { constructor() { super(today); } }, setInterval(callback) { refresh = callback; } });
   assert.equal(particles.length, 40);
   assert.equal(christmasWeek, true);
   assert.ok(particles.every(particle => particle.className === 'snowflake'));
+  assert.ok(particles.every(particle => particle.style.top === '-30px'));
+  assert.match(particles[0].style.animationDuration, /s, .*s$/);
+  particles[0].style.left = 'reset';
+  particles[0].onIteration({ animationName: 'snow-fall' });
+  assert.match(particles[0].style.left, /%$/);
   today = new Date(2027, 0, 1);
   refresh();
   assert.equal(particles.length, 40);

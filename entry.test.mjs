@@ -73,8 +73,9 @@ test("uses snow.jpg from Christmas through New Year, then restores stars", () =>
     body: { prepend() {}, classList: { toggle(name, enabled) { assert.equal(name, "christmas-week"); christmasWeek = enabled; } } },
     querySelector() { return { replaceChildren() {}, appendChild() {} }; },
     getElementById() { return null; },
-    createElement() { return { style: { setProperty() {} }, replaceChildren: container.replaceChildren,
-      appendChild: container.appendChild }; },
+    createElement() { return { style: { setProperty(name, value) { this[name] = value; } },
+      addEventListener(type, callback) { if (type === "animationiteration") this.onIteration = callback; },
+      replaceChildren: container.replaceChildren, appendChild: container.appendChild }; },
   };
   const setup = shell.slice(0, shell.indexOf("  // Only the first page")) + "})();";
   runInNewContext(setup, { document, Math, Date: class extends Date { constructor() { super(today); } },
@@ -82,7 +83,14 @@ test("uses snow.jpg from Christmas through New Year, then restores stars", () =>
   assert.equal(particles.length, 45);
   assert.equal(christmasWeek, true);
   assert.ok(particles.every(particle => particle.className === "snowflake"));
+  assert.ok(particles.every(particle => particle.style.top === "-30px"));
+  assert.match(particles[0].style.animationDuration, /s, .*s$/);
+  assert.match(particles[0].style["--sway-left"], /^-\d+(\.\d+)?px$/);
+  particles[0].style.left = "reset";
+  particles[0].onIteration({ animationName: "snow-fall" });
+  assert.match(particles[0].style.left, /%$/);
   assert.match(css, /\.snowflake[\s\S]*snowflake\.png/);
+  assert.match(css, /@keyframes snow-sway/);
   assert.match(css, /body\.christmas-week \{\s*background: linear-gradient\(/);
   assert.match(css, /\.christmas-week \.entry-panel \{\s*box-shadow: 0 4px 20px rgba\(255, 255, 255, 0\.404\), 0 0 12px rgba\(255, 255, 255, 0\.363\)/);
   today = new Date(2027, 0, 1);
@@ -106,7 +114,7 @@ test("community pages return to Home until the Discord account has an invite", (
       body,
       querySelector() { return null; },
       getElementById() { return null; },
-      createElement() { return { style: { setProperty() {} }, replaceChildren() {}, appendChild() {} }; },
+      createElement() { return { style: { setProperty() {} }, replaceChildren() {}, appendChild() {}, addEventListener() {} }; },
     };
     const window = { addEventListener(type, callback) { if (type === "zest:session") onSession = callback; },
       location: { replace(path) { redirects.push(path); } } };

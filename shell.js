@@ -11,10 +11,24 @@
       const particle = document.createElement('div');
       particle.className = snowing ? 'snowflake' : 'star';
       particle.style.left = `${Math.random() * 100}%`;
-      particle.style.top = `${Math.random() * 100}%`;
-      particle.style.animationDuration = `${Math.random() * 13 + 12}s`;
-      particle.style.animationDelay = `${Math.random() * -25}s`;
-      particle.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
+      if (snowing) {
+        const fallDuration = Math.random() * 10 + 14;
+        const swayDuration = Math.random() * 2 + 2.5;
+        const sway = Math.random() * 28 + 12;
+        particle.style.top = '-30px';
+        particle.style.animationDuration = `${fallDuration}s, ${swayDuration}s`;
+        particle.style.animationDelay = `${-Math.random() * fallDuration}s, ${-Math.random() * swayDuration}s`;
+        particle.style.setProperty('--sway-left', `${-sway}px`);
+        particle.style.setProperty('--sway-right', `${sway}px`);
+        particle.addEventListener('animationiteration', event => {
+          if (event.animationName === 'snow-fall') particle.style.left = `${Math.random() * 100}%`;
+        });
+      } else {
+        particle.style.top = `${Math.random() * 100}%`;
+        particle.style.animationDuration = `${Math.random() * 13 + 12}s`;
+        particle.style.animationDelay = `${Math.random() * -25}s`;
+        particle.style.setProperty('--drift', `${Math.random() * 80 - 40}px`);
+      }
       container.appendChild(particle);
     }
   }

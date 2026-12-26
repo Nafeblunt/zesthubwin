@@ -240,18 +240,24 @@ body > section,
 
 .snowflake {
   position: absolute;
+  top: -30px;
   width: 22px;
   height: 22px;
   background: url('/snowflake.png') center / contain no-repeat;
   filter: drop-shadow(0 0 3px rgba(255, 255, 255, .6));
-  animation: snow-fall linear infinite;
+  animation: snow-fall linear infinite, snow-sway ease-in-out infinite alternate;
 }
 
 @keyframes snow-fall {
-  0% { opacity: 0; transform: translate3d(0, -25vh, 0) rotate(0deg); }
-  20% { opacity: .75; }
-  80% { opacity: .75; }
-  100% { opacity: 0; transform: translate3d(var(--drift), 75vh, 0) rotate(90deg); }
+  0% { opacity: 0; transform: translateY(0) rotate(-20deg); }
+  8% { opacity: .75; }
+  90% { opacity: .75; }
+  100% { opacity: 0; transform: translateY(calc(100vh + 60px)) rotate(100deg); }
+}
+
+@keyframes snow-sway {
+  from { translate: var(--sway-left) 0; }
+  to { translate: var(--sway-right) 0; }
 }
 
 /* 3. Buttons

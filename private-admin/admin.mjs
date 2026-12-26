@@ -32,6 +32,16 @@ if(!r.ok){output.textContent='Could not generate key.';return}const data=await r
 function randomHex(size) { return Array.from(crypto.getRandomValues(new Uint8Array(size)), x => x.toString(16).padStart(2, '0')).join(''); }
 async function hash(text) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), x => x.toString(16).padStart(2, '0')).join(''); }
 
+export async function createInviteCodes(db, count, maxUses) {
+  if (!Number.isInteger(count) || count < 1 || count > 50 || !Number.isInteger(maxUses) || maxUses < 0 || maxUses > 1000)
+    throw new RangeError('Invalid invite quantity or use limit');
+  const keys = Array.from({ length: count }, () => 'ZEST-' + randomHex(16).toUpperCase());
+  const statements = await Promise.all(keys.map(async key => db.prepare('INSERT INTO site_invites(code_hash,max_uses,expires_at) VALUES (?,?,NULL)')
+    .bind(await hash('site-invite:' + key), maxUses)));
+  await db.batch(statements);
+  return keys;
+}
+
 async function authorize(request, env) {
   if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !env.OWNER_EMAIL) return false;
   if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/i.test(env.ACCESS_TEAM_DOMAIN)) return false;
@@ -53,6 +63,24 @@ export default {
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://zesthub.win; script-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" };
     if (url.pathname === '/' && request.method === 'GET')
       return new Response(dashboard, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    if (url.pathname === '/api/invites') {
+      if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers });
+      if (request.headers.get('Origin') !== url.origin) return new Response('Forbidden', { status: 403, headers });
+      let data;
+      try {
+        const body = await request.text();
+        if (body.length > 1024) return new Response('Invalid request', { status: 400, headers });
+        data = JSON.parse(body);
+      } catch { return new Response('Invalid request', { status: 400, headers }); }
+      try {
+        const keys = await createInviteCodes(env.LICENSE_DB, data.count, data.maxUses);
+        return Response.json({ keys }, { status: 201, headers });
+      } catch (error) {
+        if (error instanceof RangeError) return new Response(error.message, { status: 400, headers });
+        return new Response('Database error. Run discord-login/invite-schema.sql first.', { status: 503, headers });
+      }
+    }
     if (url.pathname === '/api/logs' && request.method === 'GET') {
       if (!env.LICENSE_DB) return new Response('Not configured', { status: 503, headers });
       try {
